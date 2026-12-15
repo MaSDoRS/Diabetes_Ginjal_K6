@@ -944,6 +944,7 @@
   }
 
   function pct(v, d) { return (v * 100).toFixed(d == null ? 0 : d).replace('.', ',') + '%'; }
+  function pctConf(v) { return pct(Math.min(v, 0.99)); } // tampilan awam: jangan pernah klaim 100%
 
   function loadScript(src, globalName) {
     return new Promise(function (resolve, reject) {
@@ -1022,7 +1023,7 @@
     return '<article class="risk-card risk--' + c.tone + ' photo-verdict">' +
         '<header class="risk-card__head">' + ic(c.icon) + '<div><span class="risk-card__label">' + c.label + '</span><span class="risk-card__sub">' + c.sub + '</span></div></header>' +
         '<div class="risk-card__body"><h2>' + c.title + '</h2><p>' + c.text + '</p>' +
-        (res.severity === 'tidak_jelas' ? '' : '<div class="conf"><div class="conf__head"><span>Keyakinan sistem</span><strong>' + pct(conf) + ' <small>(' + cw + ')</small></strong></div>' +
+        (res.severity === 'tidak_jelas' ? '' : '<div class="conf"><div class="conf__head"><span>Keyakinan sistem</span><strong>' + pctConf(conf) + ' <small>(' + cw + ')</small></strong></div>' +
           '<div class="conf__bar conf--' + cw + '"><span style="width:' + Math.round(conf * 100) + '%"></span></div>' +
           '<p class="small muted">' + (cw === 'rendah'
             ? 'Keyakinan rendah: hasil meragukan. Ulangi foto dengan cahaya lebih terang & lebih dekat, atau minta tenaga kesehatan melihat langsung.'
@@ -1056,8 +1057,8 @@
   }
 
   function tissueBar(t) {
-    var parts = [['merah', 'Merah (jaringan granulasi)', '#dc2626'], ['kuning', 'Kuning (jaringan mati lunak / slough)', '#eab308'], ['hitam', 'Hitam (jaringan mati / nekrosis)', '#1f2937'], ['lain', 'Warna kulit / lainnya', '#d6b5a1']];
-    return '<h3 class="h4">Komposisi warna di area luka</h3><div class="tissue-bar" role="img" aria-label="Komposisi warna luka">' +
+    var parts = [['merah', 'Merah (jaringan granulasi)', '#dc2626'], ['kuning', 'Kuning (jaringan mati lunak / slough)', '#eab308'], ['hitam', 'Hitam (jaringan mati / nekrosis)', '#1f2937']];
+    return '<h3 class="h4">Komposisi jaringan luka (dari warna)</h3><div class="tissue-bar" role="img" aria-label="Komposisi warna luka">' +
       parts.map(function (p) { var v = t[p[0]] || 0; return v > 0.005 ? '<span style="width:' + (v * 100).toFixed(1) + '%;background:' + p[2] + '" title="' + p[1] + ': ' + pct(v) + '"></span>' : ''; }).join('') +
       '</div><ul class="tissue-legend">' + parts.map(function (p) {
         return '<li><i style="background:' + p[2] + '"></i>' + p[1] + ' <strong>' + pct(t[p[0]] || 0) + '</strong></li>';
@@ -1167,13 +1168,13 @@
         live: res ? stageFig('roi', 'ROI ternormalisasi ' + res.size.nw + '×' + res.size.nh + ' px') : '' },
       { t: 'Ekstraksi fitur (CNN hibrida)', i: 'layers', d: 'CNN ringan (' + n(M.params) + ' parameter): stem konvolusi 3×3 → 4 blok hibrida, masing-masing berisi 4 cabang paralel (1×1, 3×3, 5×5, 3×3 dilasi-2) yang digabung, difusi konvolusi 1×1, lalu dijumlahkan dengan jalur <em>residual</em> — mengikuti ide Alzubaidi dkk. (2022) dan DFU_QUTNet (2020). Hasilnya peta fitur 256 kanal dengan stride 32 px.',
         live: res ? stageFig('features', 'Rata-rata aktivasi peta fitur (' + res.grid.w + '×' + res.grid.h + ' sel)') : '' },
-      { t: 'Klasifikasi patch (sliding window)', i: 'scan', d: 'Setiap jendela 7×7 sel (= patch 224×224 px) digeser per 32 px. Untuk tiap jendela: Global Average Pooling → lapisan dense → softmax ber-<em>temperature scaling</em> (T = ' + String(best.temperature).replace('.', ',') + ') = probabilitas ulkus. Komputasi dilakukan sekali untuk seluruh foto (fully-convolutional), bukan berulang per patch.',
+      { t: 'Klasifikasi patch (sliding window)', i: 'scan', d: 'Setiap jendela 7×7 sel (= patch 224×224 px) digeser per 32 px. Untuk tiap jendela: Global Average Pooling → lapisan dense → softmax ber-<em>temperature scaling</em> (T = ' + Number(best.temperature).toFixed(2).replace('.', ',') + ') = probabilitas ulkus. Komputasi dilakukan sekali untuk seluruh foto (fully-convolutional), bukan berulang per patch.',
         live: res ? stageFig('windows', res.grid.windows + ' jendela dinilai, ' + res.windowsPositive + ' positif (merah)') : '' },
       { t: 'Lokalisasi (Class Activation Map)', i: 'target', d: 'Bobot dense dikalikan langsung ke tiap sel peta fitur (CAM, Zhou dkk. 2016) sehingga terlihat bagian foto mana yang paling “mirip ulkus”. Sel panas (≥0,5) di dalam jendela positif membentuk area lesi; komponen terhubungnya menjadi kotak bernomor.',
         live: res ? stageFig('heat', 'Peta panas CAM: merah = mirip ulkus, biru = kulit normal') : '' },
       { t: 'Fitur jaringan (warna RYB)', i: 'droplet', d: 'Di dalam area lesi, piksel dikelompokkan dengan model warna luka Red–Yellow–Black (HSV): merah = granulasi, kuning = slough/fibrin, hitam = nekrosis.',
-        live: res && res.isUlcer ? '<p>Merah ' + pct(res.tissue.merah) + ' • Kuning ' + pct(res.tissue.kuning) + ' • Hitam ' + pct(res.tissue.hitam) + ' • Lainnya ' + pct(res.tissue.lain) + '</p>' : (res ? '<p class="muted">Tidak dihitung (tidak ada lesi).</p>' : '') },
-      { t: 'Keputusan & tingkat keparahan', i: 'check-circle', d: '<strong>Ulkus</strong> jika probabilitas jendela tertinggi ≥ 0,5. <strong>Parah</strong> jika luas lesi ≥ 12% permukaan kaki, ATAU jaringan hitam ≥ 12% lesi, ATAU ≥ 2 lesi dengan luas total ≥ 6%. Selain itu <strong>Biasa</strong>. Nilai keyakinan = probabilitas terkalibrasi kelas yang dipilih.',
+        live: res && res.isUlcer ? '<p>Merah ' + pct(res.tissue.merah) + ' • Kuning ' + pct(res.tissue.kuning) + ' • Hitam ' + pct(res.tissue.hitam) + ' (dari piksel berwarna luka di dalam area CNN)</p>' : (res ? '<p class="muted">Tidak dihitung (tidak ada lesi).</p>' : '') },
+      { t: 'Keputusan & tingkat keparahan', i: 'check-circle', d: '<strong>Ulkus</strong> jika probabilitas jendela tertinggi ≥ 0,5. Luas lesi dihitung dari piksel berwarna luka (merah/kuning/hitam) di dalam sel yang ditandai CNN (ambang sel 0,7), dibagi luas kaki. <strong>Parah</strong> jika luas lesi ≥ 10% permukaan kaki, ATAU jaringan hitam ≥ 25% lesi (dengan luas ≥ 1%), ATAU ≥ 2 lesi dengan luas total ≥ 5%. Selain itu <strong>Biasa</strong>. Nilai keyakinan = probabilitas terkalibrasi kelas yang dipilih.',
         live: res ? '<p><strong>' + SEV[res.severity].label + '</strong> — probabilitas ulkus maks. ' + pct(res.prob, 1) + ', keyakinan ' + pct(res.confidence, 1) + ', luas lesi ' + pct(res.areaFrac, 1) + ', waktu komputasi ' + (res.ms / 1000).toFixed(1).replace('.', ',') + ' detik.' + (res.reasons.length ? ' Alasan parah: ' + esc(res.reasons.join('; ')) + '.' : '') + '</p>' + stageFig('final', 'Keluaran akhir yang ditampilkan ke pengguna') : '' }
     ];
 
@@ -1384,7 +1385,7 @@
     var ph = store.get(K.photo, null);
     if (ph && SEV[ph.severity]) {
       L.push('', '*CEK FOTO KAKI (AI): ' + SEV[ph.severity].label + '*', 'Tanggal: ' + fmtDate(ph.date),
-        ph.severity === 'tidak_jelas' ? '- Foto perlu diulang (kaki tidak terlihat jelas)' : '- Keyakinan sistem: ' + pct(ph.confidence));
+        ph.severity === 'tidak_jelas' ? '- Foto perlu diulang (kaki tidak terlihat jelas)' : '- Keyakinan sistem: ' + pctConf(ph.confidence));
       if (ph.isUlcer) L.push('- Area dicurigai: ' + ph.lesions + ' area, luas ±' + pct(ph.areaFrac) + ' permukaan kaki di foto');
     }
     L.push('', 'Catatan: ini skrining awal mandiri, BUKAN diagnosis medis. Mohon tunjukkan ringkasan ini saat kontrol ke Puskesmas/dokter.');
@@ -1451,7 +1452,7 @@
         '<span class="summary-card__date">' + fmtDate(new Date().toISOString()) + '</span></div>' +
         footBlock + kidBlock +
         (ph ? '<section class="sum-block risk--' + SEV[ph.severity].tone + '"><div class="sum-block__head">' + ic('camera') + '<div><span>Cek Foto Kaki (AI)</span><strong>' + SEV[ph.severity].label + '</strong><small>' + SEV[ph.severity].sub + ' • ' + fmtDate(ph.date) + '</small></div></div>' +
-          '<dl class="kv">' + (ph.severity === 'tidak_jelas' ? '' : '<div><dt>Keyakinan sistem</dt><dd>' + pct(ph.confidence) + '</dd></div>') +
+          '<dl class="kv">' + (ph.severity === 'tidak_jelas' ? '' : '<div><dt>Keyakinan sistem</dt><dd>' + pctConf(ph.confidence) + '</dd></div>') +
           (ph.isUlcer ? '<div><dt>Area dicurigai</dt><dd>' + ph.lesions + ' area, ±' + pct(ph.areaFrac) + ' permukaan kaki di foto</dd></div>' : '') +
           '<div><dt>Rekomendasi</dt><dd>' + SEV[ph.severity].title + '</dd></div></dl></section>' : '') +
         '<p class="summary-card__note">' + ic('info') + '<span>Hasil ini adalah skrining awal mandiri, <strong>BUKAN diagnosis medis</strong>. Tunjukkan kepada dokter/perawat saat kontrol. Jika ada luka terbuka, nanah, bengkak, atau demam: segera ke Puskesmas/IGD.</span></p>' +

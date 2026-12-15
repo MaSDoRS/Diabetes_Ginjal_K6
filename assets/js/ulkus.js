@@ -218,9 +218,9 @@
       else h = 60 * ((r - g) / (mx - mn) + 4);
     }
     if (h < 0) h += 360;
-    if (v < 0.28) return 'hitam';                                    // nekrosis/eschar
-    if (s > 0.35 && (h < 22 || h > 330) && v > 0.3) return 'merah';  // granulasi
-    if (s > 0.3 && h >= 28 && h <= 62 && v > 0.45) return 'kuning';  // slough/fibrin
+    if (v < 0.25) return 'hitam';                                    // nekrosis/eschar
+    if (s > 0.45 && (h < 18 || h > 330) && v > 0.3) return 'merah';  // granulasi
+    if (s > 0.38 && h >= 26 && h <= 62 && v > 0.45) return 'kuning'; // slough/fibrin
     return 'lain';
   }
 
@@ -262,8 +262,9 @@
     longSide: 896,      // sisi panjang ROI kaki setelah resize (skala mirip patch training)
     minSide: 224,
     thr: 0.5,           // ambang probabilitas ulkus (window)
-    cellThr: 0.5,       // ambang peta aktivasi per sel
-    severe: { area: 0.12, black: 0.12, multiArea: 0.06 }
+    cellThr: 0.7,       // ambang peta aktivasi per sel (CAM terkalibrasi)
+    minWoundInCell: 0.12, // sel lesi minimal berisi 12% piksel berwarna luka
+    severe: { area: 0.10, black: 0.25, multiN: 2, multiArea: 0.05 }
   };
 
   function px(ctx, w, h) { return ctx.getImageData(0, 0, w, h).data; }
@@ -428,31 +429,49 @@
       for (a = 0; a < win; a++) for (b = 0; b < win; b++) { var q = (by + a) * fw + bx + b; if (heat[q] > hb) { hb = heat[q]; hi = q; } }
       lesion[hi] = 1;
     }
-    var comps = components(lesion, fw, fh).comps.filter(function (c) { return c.n >= 1; })
-      .sort(function (p1, p2) { return p2.n - p1.n; });
-    var skinCells = 0, lesCells = 0;
-    for (i = 0; i < lesion.length; i++) { skinCells += cellSkin[i] ? 1 : 0; lesCells += lesion[i]; }
-    var areaFrac = skinCells ? lesCells / skinCells : lesCells / lesion.length;
-
-    // ---- 5. Fitur warna jaringan di dalam lesi (model RYB: merah/kuning/hitam)
+    // ---- 5. Fitur warna jaringan (model RYB) -> piksel luka sesungguhnya di dalam area CNN
     prog(95, 'Menilai jaringan luka');
-    var tissue = { merah: 0, kuning: 0, hitam: 0, lain: 0 }, tn = 0, NW = S.NW, NH = S.NH, dn = S.dn;
+    var footPx = 0, NW = S.NW, NH = S.NH, dn = S.dn, nC = fh * fw;
+    var cellN = new Float32Array(nC), cM = new Float32Array(nC), cK = new Float32Array(nC), cH = new Float32Array(nC);
     for (y = 0; y < NH; y += 2) for (x = 0; x < NW; x += 2) {
-      var cx = Math.min(fw - 1, Math.floor(x / NW * fw)), cy = Math.min(fh - 1, Math.floor(y / NH * fh));
-      if (!lesion[cy * fw + cx]) continue;
-      var o = (y * NW + x) * 4, tt = tissueOf(dn[o], dn[o + 1], dn[o + 2]);
-      tissue[tt]++; tn++;
+      var cx = Math.min(fw - 1, Math.floor(x / NW * fw)), cy = Math.min(fh - 1, Math.floor(y / NH * fh)), ci = cy * fw + cx;
+      var o = (y * NW + x) * 4, R = dn[o], G = dn[o + 1], B = dn[o + 2], tt = tissueOf(R, G, B);
+      if (isSkin(R, G, B) || (lesion[ci] && tt !== 'lain')) footPx++;
+      cellN[ci]++;
+      if (tt === 'merah') cM[ci]++; else if (tt === 'kuning') cK[ci]++; else if (tt === 'hitam' && cellSkin[ci] > 0.3) cH[ci]++;
     }
+    // sel lesi yang hampir tanpa piksel berwarna luka (tepi kaki / bayangan) dibuang dari penanda
+    if (isUlcer) {
+      var keepAny = false;
+      for (i = 0; i < nC; i++) {
+        if (!lesion[i]) continue;
+        if (cellN[i] && (cM[i] + cK[i] + cH[i]) / cellN[i] < CFG.minWoundInCell) lesion[i] = 0; else keepAny = true;
+      }
+      if (!keepAny) lesion[hi] = 1;
+    }
+    // buang bercak kecil palsu: simpan lesi terbesar + lesi lain yang >= 2 sel dan >= 25% lesi terbesar
+    var cc2 = components(lesion, fw, fh), big2 = 0, keepId = {};
+    cc2.comps.forEach(function (c) { if (c.n > big2) big2 = c.n; });
+    cc2.comps.forEach(function (c) { if (c.n === big2 || (c.n >= 2 && c.n >= 0.25 * big2)) keepId[c.id] = 1; });
+    for (i = 0; i < nC; i++) if (lesion[i] && !keepId[cc2.lab[i]]) lesion[i] = 0;
+    var comps = cc2.comps.filter(function (c) { return keepId[c.id]; }).sort(function (p1, p2) { return p2.n - p1.n; });
+    // luas & komposisi dihitung dari piksel berwarna luka di dalam lesi final
+    var tissue = { merah: 0, kuning: 0, hitam: 0 }, woundPx = 0;
+    for (i = 0; i < nC; i++) if (lesion[i]) { tissue.merah += cM[i]; tissue.kuning += cK[i]; tissue.hitam += cH[i]; }
+    woundPx = tissue.merah + tissue.kuning + tissue.hitam;
     var tissuePct = {};
-    Object.keys(tissue).forEach(function (kk) { tissuePct[kk] = tn ? tissue[kk] / tn : 0; });
+    Object.keys(tissue).forEach(function (kk) { tissuePct[kk] = woundPx ? tissue[kk] / woundPx : 0; });
+    var areaFrac = footPx ? woundPx / footPx : 0;
+    var lesCells = 0;
+    for (i = 0; i < lesion.length; i++) lesCells += lesion[i];
 
     // ---- 6. Keputusan & tingkat keparahan
     var severity = 'normal', reasons = [];
     if (isUlcer) {
       severity = 'biasa';
       if (areaFrac >= CFG.severe.area) reasons.push('area luka luas (±' + Math.round(areaFrac * 100) + '% permukaan kaki di foto)');
-      if (tissuePct.hitam >= CFG.severe.black) reasons.push('ada jaringan gelap/hitam (kemungkinan jaringan mati)');
-      if (comps.length >= 2 && areaFrac >= CFG.severe.multiArea) reasons.push('lebih dari satu area luka');
+      if (tissuePct.hitam >= CFG.severe.black && areaFrac >= 0.01) reasons.push('ada jaringan gelap/hitam (kemungkinan jaringan mati)');
+      if (comps.length >= CFG.severe.multiN && areaFrac >= CFG.severe.multiArea) reasons.push('lebih dari satu area luka');
       if (reasons.length) severity = 'parah';
     }
     var confidence = isUlcer ? best : 1 - best;
