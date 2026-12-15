@@ -1,0 +1,13 @@
+{
+  "name": "CekKaki.id — Deteksi Dini Kaki & Ginjal Diabetik",
+  "short_name": "CekKaki.id",
+  "description": "Skrining mandiri risiko kaki & ginjal diabetik serta edukasi interaktif.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F766E",
+  "lang": "id",
+  "icons": [
+    { "src": "assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
