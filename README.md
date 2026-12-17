@@ -1,60 +1,79 @@
-# CekKaki.id — Web Skrining Kaki & Ginjal Diabetik
+# CekKaki.id — Kenali & Cegah Luka Kaki Diabetik
 
-Web-app ringan (mobile-first, ramah lansia, tanpa login) sesuai **Dokumen Spesifikasi v1.0** dan **Flowchart Logika Sistem**.
+Web-app ringan (ramah lansia, tanpa login) untuk **edukasi kaki diabetik**, **cek tanda bahaya kaki**,
+**pertolongan pertama luka**, dan **arah ke faskes terdekat**. Isi mengacu pada pedoman resmi:
+IWGDF 2023, Konsensus PERKENI 2021, dan Kemenkes RI (PNPK DM Tipe 2, Ayo Sehat).
 Tanpa dependensi: tidak perlu `npm install`.
 
 ## Cara Menjalankan
 **Klik 2x `run.bat`** → browser terbuka otomatis di `http://localhost:8417`.
-- Butuh **Node.js** (sudah terpasang). Jika tidak ada, otomatis memakai Python; jika tidak ada juga, membuka `index.html` langsung.
-- Jendela hitam menampilkan alamat **untuk dibuka dari HP** (Wi-Fi yang sama) — berguna untuk uji coba ke orang tua/keluarga.
+- Butuh **Node.js**. Jika tidak ada, otomatis memakai Python; jika tidak ada juga, membuka `index.html` langsung.
+- Jendela hitam menampilkan alamat **untuk dibuka dari HP** (Wi-Fi yang sama).
 - Untuk berhenti: tutup jendela hitam (atau Ctrl + C).
 
-## Fitur
-| Halaman | Rute | Isi |
+## Menu (4 item)
+| Menu | Rute | Isi |
 |---|---|---|
-| Beranda | `#/` | Hero, pilih peran (Pasien/Keluarga/Kader), disclaimer, 4 kartu modul A–D, checklist harian (reset tiap hari), matriks 6 SLR |
-| Cek Kaki | `#/cek-kaki` | Wizard 3 langkah (Data Dasar → Ipswich Touch Test 6 titik → Inspeksi Visual) + hasil IWGDF 4 kategori |
-| Cek Foto Kaki (AI) | `#/foto-kaki` | Kamera / unggah foto → kesimpulan **Normal / Ulkus–Biasa / Ulkus–Parah**, kotak bernomor di area yang dicurigai, peta panas, nilai keyakinan, saran tindakan |
-| Proses & Validasi | `#/foto-kaki/proses` | Pipeline teknis tahap demi tahap (pra-pemrosesan → segmentasi → fitur CNN → sliding window → CAM → fitur warna → keputusan) + metrik training & validasi |
-| Cek Ginjal | `#/cek-ginjal` | 5 parameter (HbA1c, tensi, lama DM, proteinuria, eGFR/UACR) + hasil DKD |
-| Edukasi & Video | `#/edukasi/...` | 5 tab: Tanda Luka Awal, Cara Cek Kaki, Alas Kaki & Peta Tekanan interaktif, Ginjal, Galeri 5 Video |
-| Darurat | `#/darurat` | Google Maps Puskesmas/RS, telepon 119, kirim ringkasan ke WhatsApp, panduan 5 langkah foto kaki |
-| Ringkasan | `#/hasil` | Kartu ringkasan, Unduh PDF/Cetak, kirim WA, bagikan link, mini-survei 3 pertanyaan, riwayat |
+| Beranda | `#/` | Edukasi singkat: diabetes, neuropati diabetik, ulkus kaki diabetik → tombol **Cek Kaki Sekarang** |
+| Cek Kaki | `#/cek-kaki` | 3 langkah: Tanda bahaya → Kondisi kaki (+ tes sentuh IpTT opsional) → Foto (opsional) → hasil warna |
+| Perawatan | `#/perawatan/<luka\|tanda\|harian\|alas-kaki\|video>` | Cara menutup luka (bergambar), tanda bahaya (foto asli), perawatan harian & checklist, alas kaki, video |
+| Faskes & Darurat | `#/darurat` | Cari Puskesmas/RS/IGD terdekat (Google Maps), telepon 119, kirim ringkasan ke WhatsApp |
 
-Fitur umum: tombol **A- / A+** (hingga 125%), navigasi bawah 5 tab di HP, semua data hanya di `localStorage` browser.
+Di footer: **Ringkasan hasil** (`#/hasil`, cetak/PDF, WA, survei), **Tentang model** (`#/tentang-model`,
+proses & validasi model foto), dan **Poster & QR** (`assets/poster/`). Rute lama (`#/foto-kaki`, `#/edukasi/...`,
+`#/cek-ginjal`) otomatis dialihkan.
 
-## Logika Skrining Kaki
-- **Darurat**: luka terbuka ATAU nanah/bau/bengkak merah panas.
-- **Tinggi (IWGDF 2–3)**: riwayat luka/amputasi, ATAU lepuh, ATAU deformitas, ATAU (mati rasa + kalus).
-- **Sedang (IWGDF 1)**: mati rasa (IpTT ≥2 dari 6 titik tidak terasa / sering kebas) ATAU kalus/fisura ATAU kemerahan.
-- **Rendah (IWGDF 0)**: selain di atas.
+## Aturan Triase
+Jawaban gejala **selalu** menentukan hasil; foto tidak pernah menurunkan tingkat.
+| Warna | Kapan | Tindakan |
+|---|---|---|
+| **MERAH** | Ada tanda bahaya: nanah/bau, merah-bengkak-panas meluas, kulit menghitam, demam | Ke IGD sekarang / telepon 119 |
+| **ORANYE** | Ada **luka terbuka apa pun** | Ke Puskesmas/RS dalam 24 jam + pertolongan pertama |
+| **KUNING** | Sering kebas, IpTT ≥2 dari 6 titik tidak terasa, riwayat luka/amputasi, atau temuan kulit (kalus, retak, lepuh, kemerahan, perubahan bentuk) | Periksakan dalam 1 minggu |
+| **HIJAU** | Tidak ada di atas | Rawat kaki harian, kontrol rutin |
+
+Jika foto menunjukkan dugaan luka tetapi pengguna menjawab "tidak ada luka", muncul kartu konfirmasi
+("Ya, memang ada luka" → ORANYE). Foto yang buram/gelap/terlalu terang dinyatakan **"Foto kurang jelas"** tanpa kesimpulan.
 
 ## Model Deteksi Ulkus dari Foto
-- Dilatih dari folder `dataset ulkus/DFU` (patch 224×224 Normal vs Ulkus) mengikuti 3 paper rujukan:
-  pra-latih satu domain (Alzubaidi 2020, di sini self-supervised tebak-rotasi pada folder *Transfer-Learning images*),
-  CNN hibrida blok paralel + residual + GAP (Alzubaidi 2022 / DFU_QUTNet), augmentasi rotasi/flip/kecerahan/kontras.
+- Dilatih dari folder `dataset ulkus/DFU` (patch 224×224 Normal vs Ulkus) mengikuti 3 paper rujukan metode
+  (Alzubaidi dkk. 2020, 2022): pra-latih satu domain, CNN hibrida blok paralel + residual + GAP, augmentasi.
 - **Pencegahan kebocoran data**: gambar yang identik/mirip dengan folder `TestSet` dikeluarkan (`training/cek_duplikat.py`),
-  duplikat file "- Copy" dibuang, validasi silang 5-fold berkelompok. TestSet tidak pernah dipakai untuk training.
-- Inferensi berjalan **di browser** (JavaScript murni, `assets/js/ulkus.js`) — foto tidak dikirim ke server, tetap jalan offline.
-- Kategori *Biasa/Parah* = aturan luas lesi & warna jaringan (dataset tidak punya label keparahan) — belum divalidasi klinis.
+  validasi dikelompokkan per foto asal. **TestSet tidak pernah dipakai untuk training maupun pemilihan model.**
+- Inferensi berjalan **di browser** (`assets/js/ulkus.js`) — foto tidak dikirim ke server, tetap jalan offline.
+- Hasil foto hanya pendukung, belum divalidasi klinis.
 
-**Melatih ulang**: klik 2x `training/latih_model.bat` (± 1–1,5 jam di CPU). Hasil: `assets/model/ulkus-model.js` & `metrics.js`.
-Uji kesamaan hasil JS vs Keras: `node training/parity_test.js`.
+**Melatih ulang**: klik 2x `training/latih_model.bat`. Hasil: `assets/model/ulkus-model.js` & `metrics.js`.
+
+## Foto, Video, dan Poster
+- **Foto asli** (Wikimedia Commons, lisensi terbuka CC BY / CC BY-SA / domain publik) ada di `assets/img/foto/`;
+  daftar penulis & lisensi di `assets/img/foto/KREDIT.md` dan ditampilkan di bawah setiap foto.
+  Foto luka yang sensitif diburamkan sampai diketuk.
+- **Video**: embed YouTube dari kanal rumah sakit / tenaga kesehatan (daftar di `assets/js/data.js` → `videos`).
+  Tim sebaiknya meninjau isinya secara berkala.
+- **Poster A4 ber-QR** (3 buah) di `assets/poster/` (HTML, PDF, PNG). QR default mengarah ke
+  `https://masdors.github.io/Diabetes_Ginjal_K6/` — aktifkan GitHub Pages (Settings → Pages → branch `main`, folder root)
+  atau buat ulang dengan alamat sendiri: klik 2x `alat/buat_poster.bat`, atau
+  ```
+  python alat/buat_poster.py --url https://alamat-anda/
+  node alat/render_poster.js
+  ```
+  (butuh `pip install segno` dan Chrome/Edge).
 
 ## Konfigurasi (`assets/js/config.js`)
-- `videoUrls`: isi 5 link video (YouTube/Shorts diputar di web; TikTok/IG dibuka di aplikasinya).
-- `analytics`: ID Google Analytics 4 atau Umami. Pakai `?utm_source=qr` / `tiktok` / `whatsapp` di link untuk melacak sumber trafik.
-- `surveyWebhook`: URL Google Apps Script untuk mengirim survei ke Google Sheets. Contoh Apps Script (Deploy → Web app → akses "Anyone"):
+- `siteUrl`: alamat publik setelah deploy (dipakai di pesan WA & tombol bagikan).
+- `analytics`: ID Google Analytics 4 atau Umami. Pakai `?utm_source=qr` / `whatsapp` untuk melacak sumber trafik.
+- `surveyWebhook`: URL Google Apps Script untuk mengirim survei ke Google Sheets. Contoh (Deploy → Web app → akses "Anyone"):
   ```js
   function doPost(e) {
     var d = JSON.parse(e.postData.contents);
-    SpreadsheetApp.getActiveSheet().appendRow([d.timestamp, d.kemudahan, d.pemahaman, d.saran, d.peran, d.risiko_kaki, d.risiko_ginjal]);
+    SpreadsheetApp.getActiveSheet().appendRow([d.timestamp, d.kemudahan, d.pemahaman, d.saran, d.peran, d.hasil]);
     return ContentService.createTextOutput('ok');
   }
   ```
-- `siteUrl`: alamat publik setelah deploy (dipakai di pesan WA).
 
 ## Deploy (Gratis)
-Unggah folder ini ke GitHub lalu hubungkan ke **Vercel** atau **Netlify** (tanpa build command, output directory = root).
+GitHub Pages, Vercel, atau Netlify — tanpa build command, folder root.
 
 > CekKaki.id adalah alat bantu edukasi dan skrining awal mandiri, BUKAN alat diagnosis medis.
+> Bila ragu, segera ke fasilitas kesehatan. Darurat: **119**.

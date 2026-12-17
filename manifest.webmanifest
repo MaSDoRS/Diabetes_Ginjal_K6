@@ -1,7 +1,7 @@
 {
-  "name": "CekKaki.id — Deteksi Dini Kaki & Ginjal Diabetik",
+  "name": "CekKaki.id — Kenali & Cegah Luka Kaki Diabetik",
   "short_name": "CekKaki.id",
-  "description": "Skrining mandiri risiko kaki & ginjal diabetik serta edukasi interaktif.",
+  "description": "Edukasi kaki diabetik, cek tanda bahaya kaki, pertolongan pertama luka, dan arah ke faskes terdekat.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#F8FAFC",

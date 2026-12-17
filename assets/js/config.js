@@ -6,7 +6,8 @@
  */
 window.CEKKAKI_CONFIG = {
   /* URL publik web setelah di-deploy (misal: https://cekkaki.vercel.app).
-     Dipakai pada pesan WhatsApp & tombol bagikan.
+     Dipakai pada pesan WhatsApp & tombol bagikan. Kode QR poster dibuat terpisah:
+     python alat/buat_poster.py --url <alamat ini>.
      Biarkan kosong untuk memakai alamat yang sedang dibuka. */
   siteUrl: '',
 
@@ -20,11 +21,6 @@ window.CEKKAKI_CONFIG = {
   /* URL Web App Google Apps Script / webhook untuk menerima hasil survei
      (lihat README.md). Kosong = survei hanya disimpan di browser. */
   surveyWebhook: '',
-
-  /* Tautan 5 video pendek (urutan sama dengan daftar video di Edukasi).
-     Mendukung YouTube / YouTube Shorts (diputar langsung di web),
-     TikTok & Instagram Reels (dibuka di aplikasinya). Kosong = "Segera tayang". */
-  videoUrls: ['', '', '', '', ''],
 
   /* Akun media sosial tim (opsional). */
   social: {

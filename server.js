@@ -30,7 +30,9 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8'
+  '.txt': 'text/plain; charset=utf-8',
+  '.pdf': 'application/pdf',
+  '.md': 'text/plain; charset=utf-8'
 };
 
 /* Hanya folder/berkas web yang boleh diakses */
