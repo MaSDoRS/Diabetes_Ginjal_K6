@@ -1,0 +1,38 @@
+{
+  "classes": [
+    "normal",
+    "ulcer"
+  ],
+  "n_test": 50,
+  "per_source": {
+    "ds1_DFU": {
+      "n": 19,
+      "ulcer": 8,
+      "sensitivity": 0.875,
+      "specificity": 1.0
+    },
+    "ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main": {
+      "n": 19,
+      "ulcer": 17,
+      "sensitivity": 1.0,
+      "specificity": 0.0
+    },
+    "ds3_FootUlcer": {
+      "n": 12,
+      "ulcer": 12,
+      "sensitivity": 0.9166666666666666,
+      "specificity": null
+    }
+  },
+  "positive": "ulcer",
+  "threshold": 0.30999999999999994,
+  "threshold_recall99": 0.2499999999999999,
+  "val_sensitivity": 0.972972972972973,
+  "auc": 0.9833679833679834,
+  "sensitivity": 0.9459459459459459,
+  "specificity": 0.8461538461538461,
+  "tp": 35,
+  "fn": 2,
+  "tn": 11,
+  "fp": 2
+}

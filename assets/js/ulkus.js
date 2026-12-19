@@ -1,245 +1,23 @@
-/* CekKaki.id — Analisis foto kaki (deteksi kemungkinan ulkus) di perangkat.
- * Tidak ada foto yang dikirim ke server: semua dihitung di browser.
- * Model: CNN hibrida (blok paralel + residual + GAP) hasil training di folder dataset,
- * bobot dimuat dari assets/model/ulkus-model.js (window.CEKKAKI_MODEL).
- * Bisa juga dipakai di Node (module.exports) untuk uji kesamaan dengan Keras.
+/* CekKaki.id — Analisis foto kaki (deteksi kemungkinan luka) di perangkat. (REVISI v2)
+ * Model: MobileNetV2 (transfer learning) -> TensorFlow.js GraphModel, dijalankan di browser.
+ * Foto TIDAK dikirim ke server. Seluruh foto di-resize 224x224 (sama seperti saat training).
+ * Keluaran model: peta fitur 7x7x1280 + probabilitas. Peta aktivasi (CAM) dihitung dari bobot kepala (head.json).
+ * Status: terdeteksi | tidak_yakin | tidak_terdeteksi | foto_buruk   (threshold dari head.json = hasil validasi)
  */
 (function (root) {
   'use strict';
 
-  /* ------------------------------------------------------------------ CNN */
-  function samePad(inp, k, s, dil) {
-    var out = Math.ceil(inp / s);
-    var eff = (k - 1) * dil + 1;
-    var total = Math.max((out - 1) * s + eff - inp, 0);
-    return { out: out, before: Math.floor(total / 2) };
-  }
-
-  function conv(t, op, W) {
-    var k = op.k, s = op.s, cin = op.cin, cout = op.cout;
-    var ph = samePad(t.h, k, s, 1), pw = samePad(t.w, k, s, 1);
-    var H = ph.out, Wd = pw.out, out = new Float32Array(H * Wd * cout);
-    var w = W.subarray(op.w[0], op.w[0] + op.w[1]), b = W.subarray(op.b[0], op.b[0] + op.b[1]);
-    var inp = t.data, ih = t.h, iw = t.w;
-    if (k === 1 && s === 1) {
-      for (var p = 0, n = H * Wd; p < n; p++) {
-        var o = p * cout, ii = p * cin;
-        for (var co = 0; co < cout; co++) out[o + co] = b[co];
-        for (var ci = 0; ci < cin; ci++) {
-          var v = inp[ii + ci];
-          if (v === 0) continue;
-          var wo = ci * cout;
-          for (co = 0; co < cout; co++) out[o + co] += v * w[wo + co];
-        }
-      }
-    } else {
-      for (var y = 0; y < H; y++) {
-        for (var x = 0; x < Wd; x++) {
-          var ob = (y * Wd + x) * cout;
-          for (co = 0; co < cout; co++) out[ob + co] = b[co];
-          for (var ky = 0; ky < k; ky++) {
-            var yy = y * s + ky - ph.before;
-            if (yy < 0 || yy >= ih) continue;
-            for (var kx = 0; kx < k; kx++) {
-              var xx = x * s + kx - pw.before;
-              if (xx < 0 || xx >= iw) continue;
-              var ib = (yy * iw + xx) * cin, wb = (ky * k + kx) * cin * cout;
-              for (ci = 0; ci < cin; ci++) {
-                v = inp[ib + ci];
-                if (v === 0) continue;
-                var wr = wb + ci * cout;
-                for (co = 0; co < cout; co++) out[ob + co] += v * w[wr + co];
-              }
-            }
-          }
-        }
-      }
-    }
-    if (op.relu) for (var i = 0; i < out.length; i++) if (out[i] < 0) out[i] = 0;
-    return { h: H, w: Wd, c: cout, data: out };
-  }
-
-  function dwconv(t, op, W) {
-    var k = op.k, s = op.s, d = op.dil || 1, C = op.c;
-    var ph = samePad(t.h, k, s, d), pw = samePad(t.w, k, s, d);
-    var H = ph.out, Wd = pw.out, out = new Float32Array(H * Wd * C);
-    var w = W.subarray(op.w[0], op.w[0] + op.w[1]), b = W.subarray(op.b[0], op.b[0] + op.b[1]);
-    var inp = t.data, ih = t.h, iw = t.w;
-    for (var y = 0; y < H; y++) {
-      for (var x = 0; x < Wd; x++) {
-        var ob = (y * Wd + x) * C, c;
-        for (c = 0; c < C; c++) out[ob + c] = b[c];
-        for (var ky = 0; ky < k; ky++) {
-          var yy = y * s + ky * d - ph.before;
-          if (yy < 0 || yy >= ih) continue;
-          for (var kx = 0; kx < k; kx++) {
-            var xx = x * s + kx * d - pw.before;
-            if (xx < 0 || xx >= iw) continue;
-            var ib = (yy * iw + xx) * C, wb = (ky * k + kx) * C;
-            for (c = 0; c < C; c++) out[ob + c] += inp[ib + c] * w[wb + c];
-          }
-        }
-      }
-    }
-    if (op.relu) for (var i = 0; i < out.length; i++) if (out[i] < 0) out[i] = 0;
-    return { h: H, w: Wd, c: C, data: out };
-  }
-
-  function pool(t) {
-    var H = Math.floor(t.h / 2), Wd = Math.floor(t.w / 2), C = t.c, out = new Float32Array(H * Wd * C);
-    for (var y = 0; y < H; y++) for (var x = 0; x < Wd; x++) {
-      var o = (y * Wd + x) * C;
-      var a = ((2 * y) * t.w + 2 * x) * C, b = a + C, c2 = a + t.w * C, d = c2 + C;
-      for (var c = 0; c < C; c++) {
-        var m = t.data[a + c];
-        if (t.data[b + c] > m) m = t.data[b + c];
-        if (t.data[c2 + c] > m) m = t.data[c2 + c];
-        if (t.data[d + c] > m) m = t.data[d + c];
-        out[o + c] = m;
-      }
-    }
-    return { h: H, w: Wd, c: C, data: out };
-  }
-
-  function concat(ts) {
-    var H = ts[0].h, Wd = ts[0].w, C = 0, i;
-    for (i = 0; i < ts.length; i++) C += ts[i].c;
-    var out = new Float32Array(H * Wd * C);
-    for (var p = 0; p < H * Wd; p++) {
-      var o = p * C;
-      for (i = 0; i < ts.length; i++) {
-        var t = ts[i], src = p * t.c;
-        for (var c = 0; c < t.c; c++) out[o++] = t.data[src + c];
-      }
-    }
-    return { h: H, w: Wd, c: C, data: out };
-  }
-
-  function add(a, b, relu) {
-    var out = new Float32Array(a.data.length);
-    for (var i = 0; i < out.length; i++) {
-      var v = a.data[i] + b.data[i];
-      out[i] = relu && v < 0 ? 0 : v;
-    }
-    return { h: a.h, w: a.w, c: a.c, data: out };
-  }
-
-  /** Jalankan batang CNN. input: {h,w,c:3,data} sudah dinormalisasi. onStep(i,n) opsional. */
-  function runTrunk(model, input, onStep) {
-    var W = model.weights, env = { img: input }, ops = model.spec.ops;
-    for (var i = 0; i < ops.length; i++) {
-      var op = ops[i], r;
-      if (op.op === 'conv') r = conv(env[op.src], op, W);
-      else if (op.op === 'dw') r = dwconv(env[op.src], op, W);
-      else if (op.op === 'pool') r = pool(env[op.src]);
-      else if (op.op === 'concat') r = concat(op.srcs.map(function (s) { return env[s]; }));
-      else if (op.op === 'add') r = add(env[op.a], env[op.b], op.relu);
-      else throw new Error('op tidak dikenal: ' + op.op);
-      env[op.dst] = r;
-      if (onStep) onStep(i + 1, ops.length, op);
-    }
-    return { feat: env[model.spec.feature], env: env };
-  }
-
-  /** Logit per-sel (Class Activation Map): z = F·(w_ulkus - w_normal). */
-  function cellScores(model, F) {
-    var fc = model.spec.fc, W = model.weights, C = F.c;
-    var w = W.subarray(fc.w[0], fc.w[0] + fc.w[1]), b = W.subarray(fc.b[0], fc.b[0] + fc.b[1]);
-    var dw = new Float32Array(C);
-    for (var c = 0; c < C; c++) dw[c] = w[c * 2 + 1] - w[c * 2];
-    var z = new Float32Array(F.h * F.w);
-    for (var p = 0; p < z.length; p++) {
-      var s = 0, o = p * C;
-      for (c = 0; c < C; c++) s += F.data[o + c] * dw[c];
-      z[p] = s;
-    }
-    return { z: z, bias: b[1] - b[0], h: F.h, w: F.w };
-  }
+  var CFG = {
+    modelUrl: 'assets/model/tfjs/model.json',
+    headUrl: 'assets/model/tfjs/head.json',
+    tfUrl: 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js', // taruh salinan lokal untuk mode offline
+    cellRel: 0.6,       // sel ditandai jika aktivasinya >= 60% sel terpanas
+    minBright: 55, maxBright: 225, minSharp: 25   // ambang kualitas foto (sesuaikan dengan foto HP sungguhan)
+  };
 
   function sigmoid(x) { return 1 / (1 + Math.exp(-x)); }
 
-  /** Klasifikasi satu patch 224x224 (uji kesamaan). Mengembalikan logit [normal, ulkus]. */
-  function classifyPatch(model, input) {
-    var F = runTrunk(model, input).feat, fc = model.spec.fc, W = model.weights, C = F.c;
-    var g = new Float32Array(C), n = F.h * F.w;
-    for (var p = 0; p < n; p++) for (var c = 0; c < C; c++) g[c] += F.data[p * C + c] / n;
-    var out = [];
-    for (var j = 0; j < fc.out; j++) {
-      var s = W[fc.b[0] + j];
-      for (c = 0; c < C; c++) s += g[c] * W[fc.w[0] + c * fc.out + j];
-      out.push(s);
-    }
-    return out;
-  }
-
-  /* --------------------------------------------------------------- model */
-  function b64ToF32(b64) {
-    var bin = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
-    var u8 = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    return new Float32Array(u8.buffer);
-  }
-
-  var _model = null, _loading = null;
-  function loadModel(src) {
-    if (_model) return Promise.resolve(_model);
-    if (_loading) return _loading;
-    _loading = new Promise(function (resolve, reject) {
-      function ready() {
-        var M = root.CEKKAKI_MODEL;
-        if (!M) return reject(new Error('Model tidak ditemukan'));
-        _model = { spec: M.spec, weights: b64ToF32(M.b64) };
-        resolve(_model);
-      }
-      if (root.CEKKAKI_MODEL) return ready();
-      var s = document.createElement('script');
-      s.src = src || 'assets/model/ulkus-model.js';
-      s.onload = ready;
-      s.onerror = function () { _loading = null; reject(new Error('Gagal memuat model')); };
-      document.head.appendChild(s);
-    });
-    return _loading;
-  }
-
-  /* -------------------------------------------------------- pengolahan citra */
-  // Segmentasi kulit/kaki: aturan YCbCr (Chai & Ngan) + warna luka (merah/kuning/hitam di dalam kulit).
-  function isSkin(r, g, b) {
-    var y = 0.299 * r + 0.587 * g + 0.114 * b;
-    var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-    var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-    return y > 40 && cr >= 133 && cr <= 185 && cb >= 72 && cb <= 135;
-  }
-
-  function tissueOf(r, g, b) {
-    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0, h = 0;
-    if (mx !== mn) {
-      if (mx === r) h = 60 * (((g - b) / (mx - mn)) % 6);
-      else if (mx === g) h = 60 * ((b - r) / (mx - mn) + 2);
-      else h = 60 * ((r - g) / (mx - mn) + 4);
-    }
-    if (h < 0) h += 360;
-    if (v < 0.25) return 'hitam';                                    // nekrosis/eschar
-    if (s > 0.45 && (h < 18 || h > 330) && v > 0.3) return 'merah';  // granulasi
-    if (s > 0.38 && h >= 26 && h <= 62 && v > 0.45) return 'kuning'; // slough/fibrin
-    return 'lain';
-  }
-
-  /** Dilasi/erosi biner sederhana pada grid kecil. */
-  function morph(mask, w, h, r, dilate) {
-    var out = new Uint8Array(mask.length);
-    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
-      var hit = !dilate;
-      for (var dy = -r; dy <= r && hit !== dilate; dy++) for (var dx = -r; dx <= r; dx++) {
-        var yy = y + dy, xx = x + dx, v = (yy < 0 || xx < 0 || yy >= h || xx >= w) ? 0 : mask[yy * w + xx];
-        if (dilate && v) { hit = true; break; }
-        if (!dilate && !v) { hit = false; break; }
-      }
-      out[y * w + x] = hit ? 1 : 0;
-    }
-    return out;
-  }
-
-  /** Komponen terhubung (4-tetangga). Mengembalikan label & daftar komponen. */
+  /* ---- komponen terhubung (4-tetangga) untuk membuat kotak penanda ---- */
   function components(mask, w, h) {
     var lab = new Int32Array(mask.length), comps = [], stack = [];
     for (var i = 0; i < mask.length; i++) {
@@ -257,263 +35,187 @@
     return { lab: lab, comps: comps };
   }
 
-  /* ------------------------------------------------------------- analisis */
-  var CFG = {
-    longSide: 896,      // sisi panjang ROI kaki setelah resize (skala mirip patch training)
-    minSide: 224,
-    thr: 0.5,           // ambang probabilitas ulkus (window)
-    cellThr: 0.7,       // ambang peta aktivasi per sel (CAM terkalibrasi)
-    minWoundInCell: 0.12, // sel lesi minimal berisi 12% piksel berwarna luka
-    severe: { area: 0.10, black: 0.25, multiN: 2, multiArea: 0.05 }
-  };
-
-  function px(ctx, w, h) { return ctx.getImageData(0, 0, w, h).data; }
-
-  function mkCanvas(w, h) {
-    var c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+  /** Inti penilaian (murni, bisa diuji di Node). F: {h,w,c,data} peta fitur; head: isi head.json. */
+  function scoreFeatures(F, head, cfg) {
+    cfg = cfg || CFG;
+    var C = F.c, n = F.h * F.w, wd = head.w_diff, z = new Float32Array(n), mean = 0, zmax = -Infinity, p, c;
+    for (p = 0; p < n; p++) {
+      var s = 0, o = p * C;
+      for (c = 0; c < C; c++) s += F.data[o + c] * wd[c];
+      z[p] = s; mean += s / n; if (s > zmax) zmax = s;
+    }
+    var logit = mean + head.b_diff, prob = sigmoid(logit);
+    var heat = new Float32Array(n), lesion = new Uint8Array(n), hi = 0, any = false;
+    for (p = 0; p < n; p++) {
+      heat[p] = sigmoid(z[p] + head.b_diff);
+      if (z[p] >= z[hi]) hi = p;
+      if (zmax > 0 && z[p] >= cfg.cellRel * zmax && heat[p] >= 0.5) { lesion[p] = 1; any = true; }
+    }
+    if (!any) lesion[hi] = 1;
+    var cc = components(lesion, F.w, F.h);
+    var boxes = cc.comps.sort(function (a, b) { return b.n - a.n; }).slice(0, 4).map(function (k) {
+      return { x: k.x0 / F.w, y: k.y0 / F.h, w: (k.x1 - k.x0 + 1) / F.w, h: (k.y1 - k.y0 + 1) / F.h, n: k.n };
+    });
+    return { prob: prob, logit: logit, heat: heat, lesion: lesion, boxes: boxes, grid: { w: F.w, h: F.h } };
   }
 
-  /**
-   * Analisis lengkap. img: HTMLImageElement/Canvas/ImageBitmap.
-   * onProgress(pct, label). Mengembalikan objek hasil + kanvas tiap tahap.
-   */
+  /** Klasifikasi warna jaringan (merah=granulasi, kuning=slough). Hitam sengaja tidak dipakai (bayangan/latar gelap). */
+  function tissueOf(r, g, b) {
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, sat = mx ? (mx - mn) / mx : 0, h = 0;
+    if (mx !== mn) {
+      if (mx === r) h = 60 * (((g - b) / (mx - mn)) % 6);
+      else if (mx === g) h = 60 * ((b - r) / (mx - mn) + 2);
+      else h = 60 * ((r - g) / (mx - mn) + 4);
+    }
+    if (h < 0) h += 360;
+    if (sat > 0.45 && (h < 18 || h > 330) && v > 0.3) return 'merah';
+    if (sat > 0.38 && h >= 26 && h <= 62 && v > 0.45) return 'kuning';
+    return 'lain';
+  }
+
+  /** Perhalus kotak: ambil area sel-sel AI (+1 sel di sekelilingnya), lalu rapatkan ke piksel berwarna luka.
+   *  rgba: data piksel W x H. Jika tidak ada piksel berwarna luka, pakai kotak sel apa adanya (fallback). */
+  function refineBoxes(rgba, W, H, lesion, gw, gh, fallback) {
+    var reg = new Uint8Array(gw * gh), x, y, dx, dy;
+    for (y = 0; y < gh; y++) for (x = 0; x < gw; x++) if (lesion[y * gw + x])
+      for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+        var yy = y + dy, xx = x + dx;
+        if (yy >= 0 && yy < gh && xx >= 0 && xx < gw) reg[yy * gw + xx] = 1;
+      }
+    var m = new Uint8Array(W * H), n = 0, inReg = 0;
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+      var cx = Math.min(gw - 1, Math.floor(x / W * gw)), cy = Math.min(gh - 1, Math.floor(y / H * gh));
+      if (!reg[cy * gw + cx]) continue;
+      inReg++;
+      var o = (y * W + x) * 4;
+      if (tissueOf(rgba[o], rgba[o + 1], rgba[o + 2]) !== 'lain') { m[y * W + x] = 1; n++; }
+    }
+    if (!inReg || n < 0.01 * inReg) return fallback;
+    var cc = components(m, W, H), big = 0;
+    cc.comps.forEach(function (c) { if (c.n > big) big = c.n; });
+    var keep = cc.comps.filter(function (c) { return c.n >= 0.2 * big && c.n >= 0.002 * W * H; })
+      .sort(function (a, b) { return b.n - a.n; }).slice(0, 3);
+    if (!keep.length) return fallback;
+    return keep.map(function (c) {
+      return { x: c.x0 / W, y: c.y0 / H, w: (c.x1 - c.x0 + 1) / W, h: (c.y1 - c.y0 + 1) / H, n: c.n };
+    });
+  }
+
+  /** Status dari probabilitas dan threshold hasil validasi. */
+  function classify(prob, head, qualityBad) {
+    var thr = head.threshold, lo = head.threshold_recall99;
+    if (prob >= thr) return 'terdeteksi';
+    if (prob >= lo) return 'tidak_yakin';
+    return qualityBad ? 'foto_buruk' : 'tidak_terdeteksi';
+  }
+
+  /* ----------------------------------------------------------------- model */
+  var _model = null, _loading = null;
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      if (root.tf) return res();
+      var s = document.createElement('script'); s.src = src; s.onload = res;
+      s.onerror = function () { rej(new Error('Gagal memuat TensorFlow.js')); };
+      document.head.appendChild(s);
+    });
+  }
+  function loadModel() {
+    if (_model) return Promise.resolve(_model);
+    if (_loading) return _loading;
+    _loading = loadScript(CFG.tfUrl).then(function () {
+      return Promise.all([root.tf.loadGraphModel(CFG.modelUrl), fetch(CFG.headUrl).then(function (r) { return r.json(); })]);
+    }).then(function (r) { _model = { net: r[0], head: r[1] }; return _model; })
+      .catch(function (e) { _loading = null; throw e; });
+    return _loading;
+  }
+
+  /* ---------------------------------------------------------------- gambar */
+  function mkCanvas(w, h) { var c = root.__mkCanvas ? root.__mkCanvas(w, h) : document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
   function analyze(img, onProgress) {
     var prog = onProgress || function () {};
+    prog(5, 'Menyiapkan foto');
     return loadModel().then(function (model) {
-      var spec = model.spec, T = spec.temperature || 1;
       var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-      var stages = {};
-
-      // ---- 1. Pra-pemrosesan: batasi ukuran, ukur kualitas foto
-      prog(5, 'Menyiapkan foto');
-      var maxIn = 1600, r0 = Math.min(1, maxIn / Math.max(iw, ih));
-      var W0 = Math.round(iw * r0), H0 = Math.round(ih * r0);
+      var r0 = Math.min(1, 1600 / Math.max(iw, ih)), W0 = Math.round(iw * r0), H0 = Math.round(ih * r0);
       var c0 = mkCanvas(W0, H0), x0 = c0.getContext('2d', { willReadFrequently: true });
       x0.drawImage(img, 0, 0, W0, H0);
-      stages.original = c0;
 
-      // kualitas: kecerahan & ketajaman (varians Laplacian) pada versi kecil
+      // kualitas foto: kecerahan & ketajaman (varians Laplacian pada versi kecil)
       var qs = Math.min(1, 320 / Math.max(W0, H0)), qw = Math.max(8, Math.round(W0 * qs)), qh = Math.max(8, Math.round(H0 * qs));
       var cq = mkCanvas(qw, qh), xq = cq.getContext('2d', { willReadFrequently: true });
       xq.drawImage(c0, 0, 0, qw, qh);
-      var dq = px(xq, qw, qh), gray = new Float32Array(qw * qh), sum = 0, i;
+      var dq = xq.getImageData(0, 0, qw, qh).data, gray = new Float32Array(qw * qh), sum = 0, i;
       for (i = 0; i < gray.length; i++) { gray[i] = 0.299 * dq[i * 4] + 0.587 * dq[i * 4 + 1] + 0.114 * dq[i * 4 + 2]; sum += gray[i]; }
       var bright = sum / gray.length, lap = 0, ln = 0;
       for (var y = 1; y < qh - 1; y++) for (var x = 1; x < qw - 1; x++) {
         var p = y * qw + x, L = 4 * gray[p] - gray[p - 1] - gray[p + 1] - gray[p - qw] - gray[p + qw];
         lap += L * L; ln++;
       }
-      var sharp = ln ? lap / ln : 0;
+      var sharp = ln ? lap / ln : 0, quality = [];
+      if (bright < CFG.minBright) quality.push('Foto terlalu gelap. Dekatkan ke jendela atau lampu.');
+      if (bright > CFG.maxBright) quality.push('Foto terlalu terang atau silau. Hindari sinar langsung.');
+      if (sharp < CFG.minSharp) quality.push('Foto tampak buram. Fokuskan kamera lalu potret lagi.');
+      if (Math.min(iw, ih) < 400) quality.push('Resolusi foto terlalu kecil. Gunakan foto asli dari kamera, bukan tangkapan layar atau kiriman yang sudah dikompres.');
+      var qualityBad = quality.length > 0;
 
-      // ---- 2. Segmentasi kaki (kulit) -> ROI
-      prog(12, 'Mencari area kaki');
-      var sm = new Uint8Array(qw * qh), skinN = 0;
-      for (i = 0; i < sm.length; i++) {
-        var R = dq[i * 4], G = dq[i * 4 + 1], B = dq[i * 4 + 2];
-        sm[i] = isSkin(R, G, B) ? 1 : 0;
-      }
-      sm = morph(morph(sm, qw, qh, 2, true), qw, qh, 2, false);   // closing
-      var cc = components(sm, qw, qh), big = null;
-      cc.comps.forEach(function (c) { if (!big || c.n > big.n) big = c; });
-      var skinMask = new Uint8Array(qw * qh);
-      if (big) {
-        // simpan komponen besar (>= 15% dari terbesar) agar dua kaki tetap tercakup
-        var keep = {};
-        cc.comps.forEach(function (c) { if (c.n >= big.n * 0.15) keep[c.id] = c; });
-        for (i = 0; i < skinMask.length; i++) if (keep[cc.lab[i]]) { skinMask[i] = 1; skinN++; }
-      }
-      var skinFrac = skinN / skinMask.length;
-      var roi = { x: 0, y: 0, w: W0, h: H0 }, roiFound = skinFrac >= 0.06;
-      if (roiFound) {
-        var bx0 = qw, by0 = qh, bx1 = 0, by1 = 0;
-        for (y = 0; y < qh; y++) for (x = 0; x < qw; x++) if (skinMask[y * qw + x]) {
-          if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
-        }
-        var padX = (bx1 - bx0) * 0.06 + 2, padY = (by1 - by0) * 0.06 + 2;
-        bx0 = Math.max(0, bx0 - padX); by0 = Math.max(0, by0 - padY);
-        bx1 = Math.min(qw - 1, bx1 + padX); by1 = Math.min(qh - 1, by1 + padY);
-        roi = { x: Math.round(bx0 / qs), y: Math.round(by0 / qs), w: Math.round((bx1 - bx0 + 1) / qs), h: Math.round((by1 - by0 + 1) / qs) };
-        roi.w = Math.min(roi.w, W0 - roi.x); roi.h = Math.min(roi.h, H0 - roi.y);
-      }
-      // kanvas masker untuk halaman teknis
-      var cm = mkCanvas(qw, qh), xm = cm.getContext('2d'), md = xm.createImageData(qw, qh);
-      for (i = 0; i < skinMask.length; i++) {
-        var on = skinMask[i];
-        md.data[i * 4] = on ? dq[i * 4] : 18; md.data[i * 4 + 1] = on ? dq[i * 4 + 1] : 24; md.data[i * 4 + 2] = on ? dq[i * 4 + 2] : 38; md.data[i * 4 + 3] = 255;
-      }
-      xm.putImageData(md, 0, 0);
-      if (roiFound) {
-        xm.strokeStyle = '#22d3ee'; xm.lineWidth = 2;
-        xm.strokeRect(roi.x * qs, roi.y * qs, roi.w * qs, roi.h * qs);
-      }
-      stages.mask = cm;
-
-      // ---- 3. Normalisasi skala & intensitas
-      prog(18, 'Menormalkan ukuran & warna');
-      var sc = CFG.longSide / Math.max(roi.w, roi.h);
-      if (Math.min(roi.w, roi.h) * sc < CFG.minSide) sc = CFG.minSide / Math.min(roi.w, roi.h);
-      var NW = Math.max(CFG.minSide, Math.round(roi.w * sc)), NH = Math.max(CFG.minSide, Math.round(roi.h * sc));
-      var cn = mkCanvas(NW, NH), xn = cn.getContext('2d', { willReadFrequently: true });
-      xn.imageSmoothingQuality = 'high';
-      xn.drawImage(c0, roi.x, roi.y, roi.w, roi.h, 0, 0, NW, NH);
-      stages.roi = cn;
-      var dn = px(xn, NW, NH), inp = new Float32Array(NW * NH * 3);
-      for (i = 0; i < NW * NH; i++) {
-        inp[i * 3] = dn[i * 4] / 127.5 - 1; inp[i * 3 + 1] = dn[i * 4 + 1] / 127.5 - 1; inp[i * 3 + 2] = dn[i * 4 + 2] / 127.5 - 1;
-      }
-
-      // ---- 4. Ekstraksi fitur CNN (dijalankan bertahap agar UI tetap responsif)
+      prog(20, 'Menjalankan model AI');
       return new Promise(function (resolve, reject) {
-        var ops = spec.ops, env = { img: { h: NH, w: NW, c: 3, data: inp } }, k = 0;
-        var t0 = Date.now();
-        function step() {
+        setTimeout(function () {
           try {
-            var until = Date.now() + 40;
-            while (k < ops.length && Date.now() < until) {
-              var op = ops[k], r;
-              if (op.op === 'conv') r = conv(env[op.src], op, model.weights);
-              else if (op.op === 'dw') r = dwconv(env[op.src], op, model.weights);
-              else if (op.op === 'pool') r = pool(env[op.src]);
-              else if (op.op === 'concat') r = concat(op.srcs.map(function (s) { return env[s]; }));
-              else r = add(env[op.a], env[op.b], op.relu);
-              env[op.dst] = r; k++;
-              prog(20 + Math.round(65 * k / ops.length), 'Mengekstrak fitur (CNN)');
+            var t0 = Date.now(), tf = root.tf;
+            var inp = tf.tidy(function () {
+              return tf.browser.fromPixels(c0).toFloat().resizeBilinear([224, 224]).div(127.5).sub(1).expandDims(0);
+            });
+            var out = model.net.execute(inp), arr = Array.isArray(out) ? out : Object.values(out);
+            var ft = arr.filter(function (t) { return t.shape.length === 4; })[0];   // urutan keluaran bisa berbeda -> kenali dari bentuk
+            var F = { h: ft.shape[1], w: ft.shape[2], c: ft.shape[3], data: ft.dataSync() };
+            inp.dispose(); arr.forEach(function (t) { t.dispose(); });
+            prog(80, 'Menghitung peta luka');
+            var sc = scoreFeatures(F, model.head, CFG);
+            var status = classify(sc.prob, model.head, qualityBad);
+            var show = status === 'terdeteksi' || status === 'tidak_yakin';
+            if (show) {
+              var rs = Math.min(1, 200 / Math.max(W0, H0)), rw = Math.max(8, Math.round(W0 * rs)), rh = Math.max(8, Math.round(H0 * rs));
+              var cr = mkCanvas(rw, rh), xr = cr.getContext('2d', { willReadFrequently: true });
+              xr.drawImage(c0, 0, 0, rw, rh);
+              sc.boxes = refineBoxes(xr.getImageData(0, 0, rw, rh).data, rw, rh, sc.lesion, sc.grid.w, sc.grid.h, sc.boxes);
             }
-            if (k < ops.length) return setTimeout(step, 0);
-            resolve(finish(model, env, { W0: W0, H0: H0, NW: NW, NH: NH, roi: roi, roiFound: roiFound, qs: qs, qw: qw, qh: qh,
-              skinMask: skinMask, skinFrac: skinFrac, bright: bright, sharp: sharp, stages: stages, cn: cn, dn: dn, T: T,
-              ms: Date.now() - t0 }, prog));
+            var stages = {
+              original: c0,
+              heat: drawHeat(c0, sc.heat, sc.grid.w, sc.grid.h),
+              final: drawFinal(c0, sc.heat, sc.lesion, sc.grid.w, sc.grid.h, sc.boxes, show)
+            };
+            stages.mask = stages.roi = stages.original; stages.windows = stages.features = stages.heat;  // alias sementara
+            prog(100, 'Selesai');
+            resolve({
+              status: status, isUlcer: status === 'terdeteksi', prob: sc.prob,
+              confidence: status === 'terdeteksi' ? sc.prob : 1 - sc.prob,
+              boxes: show ? sc.boxes : [], lesions: show ? sc.boxes.length : 0,
+              quality: quality, qualityBad: qualityBad, brightness: bright, sharpness: sharp,
+              thresholds: { detect: model.head.threshold, unsure: model.head.threshold_recall99 },
+              // kompatibilitas sementara dengan UI lama (HAPUS setelah halaman hasil diperbarui)
+              severity: status === 'terdeteksi' ? 'biasa' : status === 'tidak_terdeteksi' ? 'normal' : 'tidak_jelas',
+              reasons: [], size: { w: W0, h: H0 }, ms: Date.now() - t0, stages: stages,
+              // field lama yang masih dibaca halaman lama (HAPUS setelah halaman hasil diperbarui)
+              tissue: { merah: 0, kuning: 0, hitam: 0 }, areaFrac: 0, skinFrac: 1, roiFound: true,
+              roi: { x: 0, y: 0, w: W0, h: H0 }, grid: { w: sc.grid.w, h: sc.grid.h, win: sc.grid.w, windows: 1 },
+              windowsPositive: status === 'terdeteksi' ? 1 : 0, temperature: 1, model: { params: 0, trained: '' }
+            });
           } catch (e) { reject(e); }
-        }
-        setTimeout(step, 0);
+        }, 30);
       });
     });
   }
 
-  function finish(model, env, S, prog) {
-    prog(90, 'Menghitung peta ulkus');
-    var spec = model.spec, F = env[spec.feature], T = S.T, i, x, y;
-    var cs = cellScores(model, F), fh = cs.h, fw = cs.w, z = cs.z;
-    // masker kulit di grid fitur
-    var cellSkin = new Float32Array(fh * fw);
-    for (y = 0; y < fh; y++) for (x = 0; x < fw; x++) {
-      // pusat sel -> koordinat ROI -> koordinat masker kecil
-      var ox = S.roi.x + (x + 0.5) / fw * S.roi.w, oy = S.roi.y + (y + 0.5) / fh * S.roi.h;
-      var mx = Math.min(S.qw - 1, Math.floor(ox * S.qs)), my = Math.min(S.qh - 1, Math.floor(oy * S.qs));
-      cellSkin[y * fw + x] = S.roiFound ? S.skinMask[my * S.qw + mx] : 1;
-    }
-    // jendela geser 7x7 sel (= patch 224 px), langkah 1 sel (32 px) -> probabilitas per patch
-    var win = Math.min(7, fh, fw), wh = fh - win + 1, ww = fw - win + 1;
-    var wp = new Float32Array(wh * ww), best = 0, bi = 0;
-    for (y = 0; y < wh; y++) for (x = 0; x < ww; x++) {
-      var s = 0, sk = 0;
-      for (var a = 0; a < win; a++) for (var b = 0; b < win; b++) { s += z[(y + a) * fw + x + b]; sk += cellSkin[(y + a) * fw + x + b]; }
-      var pr = sigmoid((s / (win * win) + cs.bias) / T);
-      if (sk / (win * win) < 0.2) pr *= 0.5;     // jendela hampir tanpa kulit -> kurangi
-      wp[y * ww + x] = pr;
-      if (pr > best) { best = pr; bi = y * ww + x; }
-    }
-    // peta per sel (CAM) -> probabilitas lokal
-    var heat = new Float32Array(fh * fw);
-    for (i = 0; i < heat.length; i++) heat[i] = sigmoid((z[i] + cs.bias) / T) * (cellSkin[i] ? 1 : 0.35);
-    var isUlcer = best >= CFG.thr;
-
-    // area lesi: sel panas yang juga berada di jendela positif
-    var cover = new Uint8Array(fh * fw);
-    for (y = 0; y < wh; y++) for (x = 0; x < ww; x++) if (wp[y * ww + x] >= CFG.thr)
-      for (a = 0; a < win; a++) for (b = 0; b < win; b++) cover[(y + a) * fw + x + b] = 1;
-    var lesion = new Uint8Array(fh * fw);
-    for (i = 0; i < lesion.length; i++) lesion[i] = isUlcer && cover[i] && heat[i] >= CFG.cellThr ? 1 : 0;
-    if (isUlcer) {   // pastikan minimal sel paling panas pada jendela terbaik ikut ditandai
-      var by = Math.floor(bi / ww), bx = bi % ww, hb = -1, hi = 0;
-      for (a = 0; a < win; a++) for (b = 0; b < win; b++) { var q = (by + a) * fw + bx + b; if (heat[q] > hb) { hb = heat[q]; hi = q; } }
-      lesion[hi] = 1;
-    }
-    // ---- 5. Fitur warna jaringan (model RYB) -> piksel luka sesungguhnya di dalam area CNN
-    prog(95, 'Menilai jaringan luka');
-    var footPx = 0, NW = S.NW, NH = S.NH, dn = S.dn, nC = fh * fw;
-    var cellN = new Float32Array(nC), cM = new Float32Array(nC), cK = new Float32Array(nC), cH = new Float32Array(nC);
-    for (y = 0; y < NH; y += 2) for (x = 0; x < NW; x += 2) {
-      var cx = Math.min(fw - 1, Math.floor(x / NW * fw)), cy = Math.min(fh - 1, Math.floor(y / NH * fh)), ci = cy * fw + cx;
-      var o = (y * NW + x) * 4, R = dn[o], G = dn[o + 1], B = dn[o + 2], tt = tissueOf(R, G, B);
-      if (isSkin(R, G, B) || (lesion[ci] && tt !== 'lain')) footPx++;
-      cellN[ci]++;
-      if (tt === 'merah') cM[ci]++; else if (tt === 'kuning') cK[ci]++; else if (tt === 'hitam' && cellSkin[ci] > 0.3) cH[ci]++;
-    }
-    // sel lesi yang hampir tanpa piksel berwarna luka (tepi kaki / bayangan) dibuang dari penanda
-    if (isUlcer) {
-      var keepAny = false;
-      for (i = 0; i < nC; i++) {
-        if (!lesion[i]) continue;
-        if (cellN[i] && (cM[i] + cK[i] + cH[i]) / cellN[i] < CFG.minWoundInCell) lesion[i] = 0; else keepAny = true;
-      }
-      if (!keepAny) lesion[hi] = 1;
-    }
-    // buang bercak kecil palsu: simpan lesi terbesar + lesi lain yang >= 2 sel dan >= 25% lesi terbesar
-    var cc2 = components(lesion, fw, fh), big2 = 0, keepId = {};
-    cc2.comps.forEach(function (c) { if (c.n > big2) big2 = c.n; });
-    cc2.comps.forEach(function (c) { if (c.n === big2 || (c.n >= 2 && c.n >= 0.25 * big2)) keepId[c.id] = 1; });
-    for (i = 0; i < nC; i++) if (lesion[i] && !keepId[cc2.lab[i]]) lesion[i] = 0;
-    var comps = cc2.comps.filter(function (c) { return keepId[c.id]; }).sort(function (p1, p2) { return p2.n - p1.n; });
-    // luas & komposisi dihitung dari piksel berwarna luka di dalam lesi final
-    var tissue = { merah: 0, kuning: 0, hitam: 0 }, woundPx = 0;
-    for (i = 0; i < nC; i++) if (lesion[i]) { tissue.merah += cM[i]; tissue.kuning += cK[i]; tissue.hitam += cH[i]; }
-    woundPx = tissue.merah + tissue.kuning + tissue.hitam;
-    var tissuePct = {};
-    Object.keys(tissue).forEach(function (kk) { tissuePct[kk] = woundPx ? tissue[kk] / woundPx : 0; });
-    var areaFrac = footPx ? woundPx / footPx : 0;
-    var lesCells = 0;
-    for (i = 0; i < lesion.length; i++) lesCells += lesion[i];
-
-    // ---- 6. Keputusan & tingkat keparahan
-    var severity = 'normal', reasons = [];
-    if (isUlcer) {
-      severity = 'biasa';
-      if (areaFrac >= CFG.severe.area) reasons.push('area luka luas (±' + Math.round(areaFrac * 100) + '% permukaan kaki di foto)');
-      if (tissuePct.hitam >= CFG.severe.black && areaFrac >= 0.01) reasons.push('ada jaringan gelap/hitam (kemungkinan jaringan mati)');
-      if (comps.length >= CFG.severe.multiN && areaFrac >= CFG.severe.multiArea) reasons.push('lebih dari satu area luka');
-      if (reasons.length) severity = 'parah';
-    }
-    var confidence = isUlcer ? best : 1 - best;
-    // kaki/kulit tidak terdeteksi -> jangan memaksakan kesimpulan
-    if (!S.roiFound) { severity = 'tidak_jelas'; isUlcer = false; reasons = []; confidence = 0; comps = []; lesCells = 0; areaFrac = 0; }
-
-    // kualitas foto
-    var quality = [];
-    if (S.bright < 55) quality.push('Foto terlalu gelap');
-    if (S.bright > 225) quality.push('Foto terlalu terang');
-    if (S.sharp < 25) quality.push('Foto tampak buram');
-    if (!S.roiFound) quality.push('Kaki/kulit kurang terlihat jelas');
-
-    // ---- kanvas hasil: heatmap & penanda
-    var stages = S.stages;
-    stages.heat = drawHeat(S.cn, heat, fw, fh, null);
-    stages.windows = drawWindows(S.cn, wp, ww, wh, win, fw, fh);
-    stages.features = drawFeatures(F);
-    var boxes = comps.slice(0, 4).map(function (c) {
-      return { x: c.x0 / fw, y: c.y0 / fh, w: (c.x1 - c.x0 + 1) / fw, h: (c.y1 - c.y0 + 1) / fh, n: c.n };
-    });
-    stages.final = drawFinal(S.cn, heat, lesion, fw, fh, boxes, isUlcer);
-
-    prog(100, 'Selesai');
-    return {
-      isUlcer: isUlcer, severity: severity, confidence: confidence, prob: best, reasons: reasons,
-      areaFrac: areaFrac, lesions: comps.length, boxes: boxes, tissue: tissuePct, quality: quality,
-      skinFrac: S.skinFrac, brightness: S.bright, sharpness: S.sharp, roi: S.roi, roiFound: S.roiFound,
-      size: { w: S.W0, h: S.H0, nw: NW, nh: NH }, grid: { w: fw, h: fh, win: win, windows: wp.length },
-      windowsPositive: Array.prototype.filter.call(wp, function (v) { return v >= CFG.thr; }).length,
-      ms: S.ms, temperature: T, stages: stages, model: { params: spec.params, trained: spec.trained }
-    };
-  }
-
-  function heatColor(v) {   // 0..1 -> biru-kuning-merah
+  /* -------------------------------------------------------------- gambar hasil */
+  function heatColor(v) {
     var r, g, b;
     if (v < 0.5) { r = 30 + v * 2 * 225; g = 80 + v * 2 * 175; b = 200 - v * 2 * 150; }
     else { r = 255; g = 255 - (v - 0.5) * 2 * 215; b = 50 - (v - 0.5) * 2 * 30; }
     return [r | 0, g | 0, b | 0];
   }
-
-  function upsample(grid, gw, gh, W, H) {   // bilinear, pusat sel
+  function upsample(grid, gw, gh, W, H) {
     var out = new Float32Array(W * H);
     for (var y = 0; y < H; y++) {
       var gy = (y + 0.5) / H * gh - 0.5, y0 = Math.max(0, Math.floor(gy)), y1 = Math.min(gh - 1, y0 + 1), fy = Math.min(1, Math.max(0, gy - y0));
@@ -524,18 +226,16 @@
     }
     return out;
   }
-
   function scaled(src, maxW) {
     var r = Math.min(1, maxW / src.width), c = mkCanvas(Math.round(src.width * r), Math.round(src.height * r));
     c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     return c;
   }
-
   function drawHeat(base, heat, gw, gh) {
     var c = scaled(base, 640), x = c.getContext('2d', { willReadFrequently: true });
     var d = x.getImageData(0, 0, c.width, c.height), up = upsample(heat, gw, gh, c.width, c.height);
     for (var i = 0; i < up.length; i++) {
-      var col = heatColor(up[i]), a = 0.55;
+      var col = heatColor(up[i]), a = 0.5;
       d.data[i * 4] = d.data[i * 4] * (1 - a) + col[0] * a;
       d.data[i * 4 + 1] = d.data[i * 4 + 1] * (1 - a) + col[1] * a;
       d.data[i * 4 + 2] = d.data[i * 4 + 2] * (1 - a) + col[2] * a;
@@ -543,75 +243,44 @@
     x.putImageData(d, 0, 0);
     return c;
   }
-
-  function drawWindows(base, wp, ww, wh, win, fw, fh) {
-    var c = scaled(base, 640), x = c.getContext('2d'), cw = c.width / fw, ch = c.height / fh;
-    x.fillStyle = 'rgba(15,23,42,.35)'; x.fillRect(0, 0, c.width, c.height);
-    for (var y = 0; y < wh; y++) for (var i = 0; i < ww; i++) {
-      var p = wp[y * ww + i];
-      if (p < CFG.thr) continue;
-      x.fillStyle = 'rgba(239,68,68,' + (0.04 + 0.12 * p).toFixed(3) + ')';
-      x.fillRect(i * cw, y * ch, win * cw, win * ch);
-    }
-    x.strokeStyle = 'rgba(255,255,255,.25)'; x.lineWidth = 1;
-    for (i = 0; i <= fw; i++) { x.beginPath(); x.moveTo(i * cw, 0); x.lineTo(i * cw, c.height); x.stroke(); }
-    for (y = 0; y <= fh; y++) { x.beginPath(); x.moveTo(0, y * ch); x.lineTo(c.width, y * ch); x.stroke(); }
-    return c;
-  }
-
-  function drawFeatures(F) {   // rata-rata aktivasi kanal -> peta abu
-    var c = mkCanvas(F.w, F.h), x = c.getContext('2d'), d = x.createImageData(F.w, F.h), mx = 1e-6, m = new Float32Array(F.w * F.h);
-    for (var p = 0; p < m.length; p++) { var s = 0; for (var k = 0; k < F.c; k++) s += F.data[p * F.c + k]; m[p] = s / F.c; if (m[p] > mx) mx = m[p]; }
-    for (p = 0; p < m.length; p++) {
-      var v = m[p] / mx, col = [Math.round(20 + 200 * v), Math.round(30 + 190 * v), Math.round(60 + 160 * v)];
-      d.data[p * 4] = col[0]; d.data[p * 4 + 1] = col[1]; d.data[p * 4 + 2] = col[2]; d.data[p * 4 + 3] = 255;
-    }
-    x.putImageData(d, 0, 0);
-    return c;
-  }
-
-  function drawFinal(base, heat, lesion, gw, gh, boxes, isUlcer) {
-    var c = scaled(base, 900), x = c.getContext('2d', { willReadFrequently: true });
-    if (isUlcer) {
-      var d = x.getImageData(0, 0, c.width, c.height), up = upsample(heat, gw, gh, c.width, c.height);
-      var lm = new Float32Array(lesion.length); for (var i = 0; i < lm.length; i++) lm[i] = lesion[i];
-      var ul = upsample(lm, gw, gh, c.width, c.height);
-      for (i = 0; i < up.length; i++) {
-        var a = Math.max(0, Math.min(1, (ul[i] - 0.25) * 1.6)) * Math.min(1, up[i] * 1.2) * 0.5;
-        if (a <= 0) continue;
-        d.data[i * 4] = d.data[i * 4] * (1 - a) + 239 * a;
-        d.data[i * 4 + 1] = d.data[i * 4 + 1] * (1 - a) + 68 * a;
-        d.data[i * 4 + 2] = d.data[i * 4 + 2] * (1 - a) + 68 * a;
-      }
-      x.putImageData(d, 0, 0);
-      var lw = Math.max(3, Math.round(c.width / 180));
-      boxes.forEach(function (b, k) {
-        var x0 = Math.max(lw, b.x * c.width - lw), y0 = Math.max(lw, b.y * c.height - lw);
-        var x1 = Math.min(c.width - lw, (b.x + b.w) * c.width + lw), y1 = Math.min(c.height - lw, (b.y + b.h) * c.height + lw);
-        x.lineWidth = lw; x.strokeStyle = '#fff'; x.setLineDash([]);
-        roundRect(x, x0, y0, x1 - x0, y1 - y0, 10); x.stroke();
-        x.strokeStyle = '#dc2626'; x.lineWidth = lw * 0.7; x.setLineDash([lw * 3, lw * 2]);
-        roundRect(x, x0, y0, x1 - x0, y1 - y0, 10); x.stroke();
-        x.setLineDash([]);
-        var r = Math.max(13, c.width / 40), cx = Math.min(c.width - r - 2, Math.max(r + 2, x0)), cy = Math.min(c.height - r - 2, Math.max(r + 2, y0));
-        x.fillStyle = '#dc2626'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
-        x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
-        x.fillStyle = '#fff'; x.font = 'bold ' + Math.round(r * 1.1) + 'px system-ui, sans-serif';
-        x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(k + 1), cx, cy + 1);
-      });
-    }
-    return c;
-  }
-
   function roundRect(x, a, b, w, h, r) {
     x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r);
     x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath();
   }
+  function fitWidth(src, W) {   // selalu skala ke lebar W (naik/turun) agar penanda proporsional di foto kecil maupun besar
+    var c = mkCanvas(W, Math.round(src.height * W / src.width)), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+  function drawFinal(base, heat, lesion, gw, gh, boxes, show) {
+    var c = fitWidth(base, 900), x = c.getContext('2d', { willReadFrequently: true });
+    if (!show) return c;
+    var d = x.getImageData(0, 0, c.width, c.height), lm = new Float32Array(lesion.length), i;
+    for (i = 0; i < lm.length; i++) lm[i] = lesion[i];
+    var ul = upsample(lm, gw, gh, c.width, c.height);
+    for (i = 0; i < ul.length; i++) {
+      var a = Math.max(0, Math.min(1, (ul[i] - 0.25) * 1.6)) * 0.25;
+      if (a <= 0) continue;
+      d.data[i * 4] = d.data[i * 4] * (1 - a) + 239 * a;
+      d.data[i * 4 + 1] = d.data[i * 4 + 1] * (1 - a) + 68 * a;
+      d.data[i * 4 + 2] = d.data[i * 4 + 2] * (1 - a) + 68 * a;
+    }
+    x.putImageData(d, 0, 0);
+    var lw = 3, r = 11;                                   // garis & badge kecil, tidak menutupi luka
+    boxes.forEach(function (b, k) {
+      var x0 = Math.max(lw, b.x * c.width), y0 = Math.max(lw, b.y * c.height);
+      var x1 = Math.min(c.width - lw, (b.x + b.w) * c.width), y1 = Math.min(c.height - lw, (b.y + b.h) * c.height);
+      x.lineWidth = lw + 2; x.strokeStyle = 'rgba(255,255,255,.9)'; x.setLineDash([]); roundRect(x, x0, y0, x1 - x0, y1 - y0, 6); x.stroke();
+      x.strokeStyle = '#dc2626'; x.lineWidth = lw; x.setLineDash([9, 6]); roundRect(x, x0, y0, x1 - x0, y1 - y0, 6); x.stroke(); x.setLineDash([]);
+      var cx = Math.min(c.width - r - 2, Math.max(r + 2, x0)), cy = Math.min(c.height - r - 2, Math.max(r + 2, y0 - r - 2));  // badge di atas sudut kotak
+      x.fillStyle = '#dc2626'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke();
+      x.fillStyle = '#fff'; x.font = 'bold 13px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(k + 1), cx, cy + 1);
+    });
+    return c;
+  }
 
-  var api = {
-    loadModel: loadModel, analyze: analyze, CFG: CFG,
-    _internal: { runTrunk: runTrunk, classifyPatch: classifyPatch, cellScores: cellScores, b64ToF32: b64ToF32, isSkin: isSkin, tissueOf: tissueOf }
-  };
+
+  var api = { loadModel: loadModel, analyze: analyze, CFG: CFG, _internal: { scoreFeatures: scoreFeatures, classify: classify, components: components, refineBoxes: refineBoxes, tissueOf: tissueOf, drawFinal: drawFinal } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CekUlkus = api;
 })(typeof window !== 'undefined' ? window : globalThis);

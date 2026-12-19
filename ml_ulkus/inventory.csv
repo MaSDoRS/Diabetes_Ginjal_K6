@@ -1,0 +1,22 @@
+folder,label,jumlah
+ds1_DFU/Original Images,,493
+ds1_DFU/Patches/Abnormal(Ulcer),ulcer,512
+ds1_DFU/Patches/Normal(Healthy skin),normal,543
+ds1_DFU/TestSet,,166
+ds1_DFU/Transfer-Learning images/Wound Images,,109
+ds1_DFU/Transfer-Learning images/Wound Images2,,676
+ds1_DFU/Transfer-Learning images/internetSet,,136
+ds1_DFU/Transfer-Learning images/samples,,36
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 0,normal,150
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 1,,106
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 2,ulcer,496
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 3,ulcer,226
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 4,ulcer,184
+ds2_Multimodal-Diabetic-Foot-Ulcer-Classification-main/Dataset/rgb/rgb/Grade 5,ulcer,43
+ds3_FootUlcer/test/images,,200
+ds3_FootUlcer/train/images,normal,19
+ds3_FootUlcer/train/images,ulcer,791
+ds3_FootUlcer/train/labels,,810
+ds3_FootUlcer/validation/images,normal,5
+ds3_FootUlcer/validation/images,ulcer,195
+ds3_FootUlcer/validation/labels,,200
