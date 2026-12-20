@@ -83,6 +83,8 @@ dup = json.load(open(OUT / "duplikat.json"))
 LEAK = set(x.replace("\\", "/") for x in dup["bocor_ke_testset"]) | set(dup["bocor_ke_testset"])
 PETA = json.load(open(OUT / "peta_patch.json")) if (OUT / "peta_patch.json").exists() else {}
 N_NEG_PER_IMG = 4
+FU = "--footulcer" in sys.argv     # tambahkan data FootUlcer (buat dulu dengan tambah_footulcer.py)
+FU_DIR = ROOT / "dataset ulkus" / "FootUlcer_patch"
 
 
 def files(sub):
@@ -115,6 +117,18 @@ def load_patches():
     xs, ys, ss, kind = load_context(names)
     for a, l, s, k in zip(xs, ys, ss, kind):
         X.append(a); y.append(l); srcs.append(s); hashes.append(dhash(a)); names.append(k)
+    # ---- (opsional) potongan dari foto UTUH FootUlcer. Hanya split "train";
+    #      split "validation" dipakai sebagai uji eksternal di akhir (tidak ikut melatih).
+    stat["footulcer_ulkus"] = stat["footulcer_normal"] = 0
+    if FU:
+        peta_fu = json.load(open(FU_DIR / "peta.json"))
+        for nama, info in sorted(peta_fu.items()):
+            if not nama.startswith("train/"):
+                continue
+            a = load_rgb(FU_DIR / nama)
+            lab = 1 if info["kind"] == "ulkus" else 0
+            X.append(a); y.append(lab); srcs.append(info["src"]); hashes.append(dhash(a)); names.append("fu:" + nama)
+            stat["footulcer_ulkus" if lab else "footulcer_normal"] += 1
     stat["negatif_foto_asli"] = int(sum(1 for k in kind if k.startswith("neg:")))
     stat["positif_konteks"] = int(sum(1 for k in kind if k.startswith("ctx:")))
     X = np.stack(X); y = np.array(y)
@@ -494,9 +508,9 @@ def main():
     best = "pretrained" if "scratch" not in summary or summary["pretrained"]["oof"]["f1"] >= summary["scratch"]["oof"]["f1"] else "scratch"
     log("Strategi terbaik:", best)
     pb = (softmax_p(res[best]["logits"], summary[best]["temperature"]) >= 0.5).astype(int)
-    kinds = np.array(["neg" if n.startswith("neg:") else "ctx" if n.startswith("ctx:") else "patch" for n in names])
+    kinds = np.array(["neg" if n.startswith("neg:") else "ctx" if n.startswith("ctx:") else "fu" if n.startswith("fu:") else "patch" for n in names])
     summary[best]["per_jenis"] = {k: dict(n=int((kinds == k).sum()), benar=int(((pb == y) & (kinds == k)).sum()))
-                                  for k in ("patch", "neg", "ctx")}
+                                  for k in (("patch", "neg", "ctx") + (("fu",) if FU else ()))}
     log("Per jenis sampel:", summary[best]["per_jenis"])
 
     # ---- model final: semua patch (tanpa TestSet), inisialisasi strategi terbaik
@@ -511,6 +525,17 @@ def main():
     json.dump([names[i] for i in idx], open(OUT / "parity_names.json", "w"))
     log(f"Model final selesai {time.time() - t:.0f}s")
 
+    # ---- uji eksternal: potongan FootUlcer split "validation" (tidak pernah dipakai melatih)
+    eksternal = None
+    if FU:
+        Xh, yh = [], []
+        for nama, info in sorted(json.load(open(FU_DIR / "peta.json")).items()):
+            if nama.startswith("validation/"):
+                Xh.append(load_rgb(FU_DIR / nama)); yh.append(1 if info["kind"] == "ulkus" else 0)
+        Xh, yh = np.stack(Xh), np.array(yh)
+        ph = softmax_p(final.predict(norm(Xh), verbose=0), T)
+        eksternal = dict(metrics_from(yh, ph), auc=auc_roc(yh, ph)[0], n=int(len(yh)), ulkus=int(yh.sum()))
+        log("UJI EKSTERNAL FootUlcer validation:", {k: round(v, 4) if isinstance(v, float) else v for k, v in eksternal.items()})
     params = int(final.count_params())
     metrics = dict(
         generated=time.strftime("%Y-%m-%d %H:%M"), quick=QUICK, seed=SEED, folds=FOLDS,
@@ -519,6 +544,7 @@ def main():
                      original_images=len(files("Original Images"))),
         pretrain=dict(final_rotation_accuracy=hist_pre["accuracy"][-1], curve=hist_pre["accuracy"]),
         best=best, cv=summary, ablation_prev=(dict(protokol="patch saja, dikelompokkan near-duplicate (run sebelumnya)", cv={k: dict(mean=v["mean"], auc=v["auc"], oof=v["oof"]) for k, v in prev["cv"].items()}) if prev and "scratch" in prev.get("cv", {}) else (prev or {}).get("ablation_prev")),
+        eksternal_footulcer=eksternal,
         duration_min=round((time.time() - t0) / 60, 1),
     )
     json.dump(metrics, open(MODEL_DIR / "metrics.json", "w"), indent=1)

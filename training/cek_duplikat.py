@@ -12,6 +12,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 DS = ROOT / "dataset ulkus" / "DFU"
 TEST = ROOT.parent / "TestSet"
+if not TEST.exists():
+    TEST = DS / "TestSet"          # letak bawaan dataset Kaggle
 OUT = ROOT / "training" / "out"; OUT.mkdir(parents=True, exist_ok=True)
 EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 
@@ -37,7 +39,7 @@ def scan(folder):
     return res
 
 
-train = scan(DS)
+train = [t for t in scan(DS) if "TestSet" not in t[0].relative_to(DS).parts]
 test = scan(TEST) if TEST.exists() else []
 print(f"gambar dataset: {len(train)} | TestSet (hash saja): {len(test)}")
 
