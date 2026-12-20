@@ -257,15 +257,44 @@
     return { lab: lab, comps: comps };
   }
 
+  /** Tutup lubang di dalam masker kaki (luka merah tua/hitam sering gagal aturan warna kulit).
+   *  Daerah kosong yang menyentuh tepi foto dianggap latar dan tidak diisi. */
+  function fillHoles(mask, w, h, maxPx) {
+    var inv = new Uint8Array(mask.length), out = new Uint8Array(mask), i;
+    for (i = 0; i < mask.length; i++) inv[i] = mask[i] ? 0 : 1;
+    var cc = components(inv, w, h);
+    for (i = 0; i < mask.length; i++) {
+      if (!inv[i]) continue;
+      var c = cc.comps[cc.lab[i] - 1];
+      var touchesEdge = c.x0 === 0 || c.y0 === 0 || c.x1 === w - 1 || c.y1 === h - 1;
+      if (!touchesEdge && c.n <= maxPx) out[i] = 1;
+    }
+    return out;
+  }
+
   /* ------------------------------------------------------------- analisis */
   var CFG = {
     longSide: 896,      // sisi panjang ROI kaki setelah resize (skala mirip patch training)
     minSide: 224,
-    thr: 0.5,           // ambang probabilitas ulkus (window)
+    thr: 0.5,           // di bawah ini: normal. Antara thr dan thrUlcer: ragu (foto ulang)
+    thrUlcer: 0.85,     // mulai dari sini: dinyatakan ulkus (nilai awal, setel lewat training/evaluasi_foto.html)
+    minWindows: 1,      // skor foto = peluang jendela ke-N tertinggi (1 = jendela tertinggi)
+    minFoot: 0.10,      // jendela dengan area kaki kurang dari 10% diabaikan (latar)
+    maxHole: 0.30,      // lubang masker sampai 30% luas kaki ditutup (luka/nekrosis bukan latar)
     cellThr: 0.7,       // ambang peta aktivasi per sel (CAM terkalibrasi)
     minWoundInCell: 0.12, // sel lesi minimal berisi 12% piksel berwarna luka
     severe: { area: 0.10, black: 0.25, multiN: 2, multiArea: 0.05 }
   };
+
+  /** Nilai inferensi yang ikut tersimpan di model (spec.infer) menimpa CFG, supaya training & aplikasi
+   *  tidak bisa berbeda. Model lama tanpa spec.infer memakai nilai CFG di atas. */
+  function applyInfer(spec) {
+    var s = spec && spec.infer;
+    if (!s) return;
+    ['longSide', 'thr', 'thrUlcer', 'minWindows', 'minFoot'].forEach(function (k) {
+      if (typeof s[k] === 'number') CFG[k] = s[k];
+    });
+  }
 
   function px(ctx, w, h) { return ctx.getImageData(0, 0, w, h).data; }
 
@@ -281,6 +310,7 @@
     var prog = onProgress || function () {};
     return loadModel().then(function (model) {
       var spec = model.spec, T = spec.temperature || 1;
+      applyInfer(spec);
       var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
       var stages = {};
 
@@ -323,6 +353,7 @@
         for (i = 0; i < skinMask.length; i++) if (keep[cc.lab[i]]) { skinMask[i] = 1; skinN++; }
       }
       var skinFrac = skinN / skinMask.length;
+      skinMask = fillHoles(skinMask, qw, qh, skinN * CFG.maxHole);
       var roi = { x: 0, y: 0, w: W0, h: H0 }, roiFound = skinFrac >= 0.06;
       if (roiFound) {
         var bx0 = qw, by0 = qh, bx1 = 0, by1 = 0;
@@ -404,19 +435,25 @@
     }
     // jendela geser 7x7 sel (= patch 224 px), langkah 1 sel (32 px) -> probabilitas per patch
     var win = Math.min(7, fh, fw), wh = fh - win + 1, ww = fw - win + 1;
-    var wp = new Float32Array(wh * ww), best = 0, bi = 0;
+    var wp = new Float32Array(wh * ww), best = 0, bi = 0, probOutside = 0;
     for (y = 0; y < wh; y++) for (x = 0; x < ww; x++) {
       var s = 0, sk = 0;
       for (var a = 0; a < win; a++) for (var b = 0; b < win; b++) { s += z[(y + a) * fw + x + b]; sk += cellSkin[(y + a) * fw + x + b]; }
       var pr = sigmoid((s / (win * win) + cs.bias) / T);
-      if (sk / (win * win) < 0.2) pr *= 0.5;     // jendela hampir tanpa kulit -> kurangi
+      if (sk / (win * win) < CFG.minFoot) {      // hanya latar -> tidak ikut menentukan hasil
+        if (pr > probOutside) probOutside = pr;  // dicatat agar bisa diperiksa saat evaluasi
+        pr = 0;
+      }
       wp[y * ww + x] = pr;
       if (pr > best) { best = pr; bi = y * ww + x; }
     }
     // peta per sel (CAM) -> probabilitas lokal
     var heat = new Float32Array(fh * fw);
     for (i = 0; i < heat.length; i++) heat[i] = sigmoid((z[i] + cs.bias) / T) * (cellSkin[i] ? 1 : 0.35);
-    var isUlcer = best >= CFG.thr;
+    var topProbs = Array.prototype.slice.call(wp).sort(function (p1, p2) { return p2 - p1; }).slice(0, 10);
+    var score = topProbs[Math.min(Math.max(1, CFG.minWindows), topProbs.length) - 1];
+    var isUlcer = score >= CFG.thrUlcer;
+    var isUncertain = !isUlcer && score >= CFG.thr;
 
     // area lesi: sel panas yang juga berada di jendela positif
     var cover = new Uint8Array(fh * fw);
@@ -474,9 +511,11 @@
       if (comps.length >= CFG.severe.multiN && areaFrac >= CFG.severe.multiArea) reasons.push('lebih dari satu area luka');
       if (reasons.length) severity = 'parah';
     }
-    var confidence = isUlcer ? best : 1 - best;
+    var confidence = isUlcer ? score : 1 - score;
+    // peluang di zona abu-abu -> jangan dipaksa menjadi normal maupun ulkus
+    if (isUncertain) { severity = 'tidak_jelas'; confidence = 0; }
     // kaki/kulit tidak terdeteksi -> jangan memaksakan kesimpulan
-    if (!S.roiFound) { severity = 'tidak_jelas'; isUlcer = false; reasons = []; confidence = 0; comps = []; lesCells = 0; areaFrac = 0; }
+    if (!S.roiFound) { severity = 'tidak_jelas'; isUlcer = false; isUncertain = false; reasons = []; confidence = 0; comps = []; lesCells = 0; areaFrac = 0; }
 
     // kualitas foto
     var quality = [];
@@ -484,6 +523,7 @@
     if (S.bright > 225) quality.push('Foto terlalu terang');
     if (S.sharp < 25) quality.push('Foto tampak buram');
     if (!S.roiFound) quality.push('Kaki/kulit kurang terlihat jelas');
+    if (isUncertain) quality.push('Ada area yang meragukan. Periksa kaki langsung, lalu foto ulang lebih dekat');
 
     // ---- kanvas hasil: heatmap & penanda
     var stages = S.stages;
@@ -497,7 +537,8 @@
 
     prog(100, 'Selesai');
     return {
-      isUlcer: isUlcer, severity: severity, confidence: confidence, prob: best, reasons: reasons,
+      isUlcer: isUlcer, severity: severity, confidence: confidence, prob: score, reasons: reasons,
+      isUncertain: isUncertain, topProbs: topProbs, probOutside: probOutside,
       areaFrac: areaFrac, lesions: comps.length, boxes: boxes, tissue: tissuePct, quality: quality,
       skinFrac: S.skinFrac, brightness: S.bright, sharpness: S.sharp, roi: S.roi, roiFound: S.roiFound,
       size: { w: S.W0, h: S.H0, nw: NW, nh: NH }, grid: { w: fw, h: fh, win: win, windows: wp.length },
@@ -610,7 +651,7 @@
 
   var api = {
     loadModel: loadModel, analyze: analyze, CFG: CFG,
-    _internal: { runTrunk: runTrunk, classifyPatch: classifyPatch, cellScores: cellScores, b64ToF32: b64ToF32, isSkin: isSkin, tissueOf: tissueOf }
+    _internal: { applyInfer: applyInfer, CFG: CFG, runTrunk: runTrunk, classifyPatch: classifyPatch, cellScores: cellScores, b64ToF32: b64ToF32, isSkin: isSkin, tissueOf: tissueOf }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CekUlkus = api;

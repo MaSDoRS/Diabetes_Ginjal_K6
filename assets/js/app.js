@@ -529,20 +529,30 @@
     else if (a.kebas === 'sering' || lops || a.riwayat === 'ya' || skin.length) level = 'kuning';
     else level = 'hijau';
 
+    /* Foto hanya pelengkap: jawaban gejala selalu menang, dan foto tidak pernah menurunkan level.
+     * Bila foto jelas menunjukkan luka tetapi jawaban "tidak ada luka" belum dipastikan,
+     * hasil ditahan sementara di ORANYE sampai pengguna memeriksa langsung kakinya. */
+    var conflict = false, held = false;
+    if (ph && ph.isUlcer && !luka && level !== 'merah' && cek.photoDecision !== 'tidak') {
+      conflict = true;
+      if (ph.verdict !== 'kurang_jelas' && level !== 'oranye') {
+        held = true; level = 'oranye';
+        reasons.push('Foto menunjukkan kemungkinan luka yang belum Anda pastikan — hasil sementara ditahan di ORANYE');
+      }
+    }
+
     if (level === 'hijau') reasons.push('Tidak ada tanda bahaya, luka, maupun faktor risiko utama yang dilaporkan');
     if (a.kebas === 'kadang' && level !== 'merah') notes.push('Anda kadang merasa kesemutan/baal. Sampaikan kepada tenaga kesehatan saat kontrol.');
     if (!cek.ipttDone && level !== 'merah') notes.push('Tes sentuhan belum dilakukan. Minta bantuan keluarga, atau minta pemeriksaan monofilamen di Puskesmas.');
 
-    /* Foto hanya pelengkap: jawaban gejala selalu menang. */
-    var conflict = false;
-    if (ph && ph.isUlcer && !luka && level !== 'merah' && cek.photoDecision !== 'tidak') conflict = true;
     if (ph && ph.isUlcer && !luka && cek.photoDecision === 'tidak') notes.push('Foto menandai area mirip luka, tetapi Anda memastikan tidak ada luka. Jawaban Anda yang dipakai — tetap periksa kaki setiap hari.');
-    if (ph && luka && !ph.isUlcer && ph.verdict !== 'kurang_jelas') notes.push('Foto tidak menemukan luka, tetapi Anda melaporkan ada luka. Jawaban Anda yang dipakai — luka kecil kadang tidak terlihat di foto.');
+    if (ph && !luka && ph.verdict === 'ragu') notes.push('Foto menunjukkan area yang belum bisa dipastikan. Periksa langsung kaki Anda di tempat terang. Jika ternyata ada luka, ubah jawaban menjadi “ada luka” lalu cek ulang.');
+    if (ph && luka && !ph.isUlcer && ph.verdict === 'normal') notes.push('Foto tidak menemukan luka, tetapi Anda melaporkan ada luka. Jawaban Anda yang dipakai — luka kecil kadang tidak terlihat di foto.');
 
     return {
       level: level, date: new Date().toISOString(), role: getRole(), answers: JSON.parse(JSON.stringify(a)),
       skin: cek.skin.slice(), ipttDone: cek.ipttDone, ipttNumb: cek.iptt.filter(Boolean).length,
-      reasons: reasons, notes: notes, conflict: conflict, photo: ph, earlyExit: danger.length > 0 && cek.step === 1
+      reasons: reasons, notes: notes, conflict: conflict, held: held, photo: ph, earlyExit: danger.length > 0 && cek.step === 1
     };
   }
 
@@ -567,6 +577,10 @@
 
   function renderCekResult() {
     var r = cek.result, t = D.triage[r.level];
+    if (r.held) t = Object.assign({}, t, {
+      title: 'Foto menunjukkan kemungkinan luka terbuka. Pastikan dulu dengan memeriksa langsung kaki Anda — sementara hasil ditahan di ORANYE.',
+      actions: ['Lihat bagian kaki yang ditandai pada foto di tempat terang, lalu jawab pertanyaan di atas: <strong>ada luka atau tidak</strong>.'].concat(t.actions)
+    });
     var needAid = r.level === 'merah' || r.level === 'oranye';
     var head = pageHead({ badge: ic('clipboard') + ' Hasil Cek Kaki', title: 'Hasil & langkah berikutnya', sub: 'Diperiksa pada ' + fmtDate(r.date) });
 
@@ -585,6 +599,7 @@
       '<p>Anda menjawab <strong>tidak ada luka terbuka</strong>, tetapi komputer melihat area yang mirip luka pada foto (lihat kotak merah di bawah). Mohon periksa langsung kaki Anda di bagian itu.</p>' +
       '<div class="conflict__btns"><button type="button" class="btn btn-danger btn-lg" data-action="photo-confirm" data-val="ya">' + ic('check') + ' Ya, memang ada luka</button>' +
       '<button type="button" class="btn btn-outline btn-lg" data-action="photo-confirm" data-val="tidak">' + ic('x') + ' Tidak ada luka</button></div>' +
+      (r.held ? '<p><strong>Sampai Anda memilih, hasil sementara ditahan di ORANYE.</strong> Jika memang tidak ada luka, hasil kembali mengikuti jawaban Anda.</p>' : '') +
       '<p class="small muted">Jawaban Anda yang menentukan hasil. Jika ragu, pilih “Ya” dan periksakan ke Puskesmas.</p></div>' : '';
 
     var photoBlock = r.photo && photoState.status === 'done' && photoState.result ? photoResultHtml(photoState.result) : '';
@@ -592,12 +607,13 @@
     var basis = '<section class="card"><h2 class="h3">' + ic('list') + ' Dasar hasil ini</h2>' +
       '<ul class="reason-list">' + r.reasons.map(function (x) { return '<li>' + ic('chevron-right') + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul>' +
       (r.notes.length ? '<div class="notes">' + r.notes.map(function (n) { return '<p>' + ic('info') + '<span>' + esc(n) + '</span></p>'; }).join('') + '</div>' : '') +
-      '<p class="small muted">Aturan warna: tanda bahaya → MERAH; luka terbuka apa pun → minimal ORANYE; faktor risiko tanpa luka → KUNING. Jawaban gejala selalu lebih menentukan daripada hasil foto.</p></section>';
+      '<p class="small muted">Aturan warna: tanda bahaya → MERAH; luka terbuka apa pun → minimal ORANYE; faktor risiko tanpa luka → KUNING; foto menunjukkan luka yang belum Anda pastikan → sementara ORANYE. Jawaban gejala selalu lebih menentukan daripada hasil foto.</p></section>';
 
     app.innerHTML = head + '<div class="container section">' +
       (r.earlyExit ? '<div class="alert alert--error" role="alert">' + ic('alert-triangle') + '<span><strong>Ada tanda bahaya.</strong> Hasil langsung ditampilkan agar Anda bisa segera bertindak. Pertanyaan lain dapat diisi nanti.</span></div>' : '') +
+      (r.held ? conflict : '') +
       '<div class="result-top">' + verdict + faskes + '</div>' +
-      conflict +
+      (r.held ? '' : conflict) +
       (needAid ? firstAidHtml(true) : '') +
       photoBlock + basis +
       disclaimer() +
@@ -619,6 +635,7 @@
     normal: { tone: 'rendah', icon: 'check-circle', label: 'Foto: tidak terlihat luka', text: 'Komputer tidak menemukan area yang mirip luka terbuka pada foto ini. Luka yang sangat kecil, di sela jari, atau di sisi yang tidak terfoto bisa terlewat.' },
     biasa: { tone: 'tinggi', icon: 'alert-circle', label: 'Foto: terlihat kemungkinan luka', text: 'Ada area pada foto yang mirip luka (ulkus) kaki diabetik. Ukurannya belum luas.' },
     parah: { tone: 'darurat', icon: 'alert-triangle', label: 'Foto: kemungkinan luka luas/berat', text: 'Area yang mirip luka tampak luas, lebih dari satu, atau ada jaringan gelap/hitam. Usahakan diperiksa tenaga kesehatan hari ini.' },
+    ragu: { tone: 'sedang', icon: 'alert-circle', label: 'Foto: ada area yang meragukan', text: 'Komputer melihat area yang belum bisa dipastikan luka atau bukan. Periksa langsung kaki Anda di tempat terang, lalu foto ulang lebih dekat (±20–30 cm) dengan bagian itu di tengah foto.' },
     kurang_jelas: { tone: 'sedang', icon: 'camera', label: 'Foto kurang jelas', text: 'Foto belum cukup jelas untuk dinilai, sehingga komputer tidak memberi kesimpulan. Silakan foto ulang mengikuti panduan memotret.' }
   };
 
@@ -630,7 +647,12 @@
     if (res.sharpness < 25) q.push('buram');
     return q;
   }
-  function photoVerdict(res) { return qualityIssues(res).length ? 'kurang_jelas' : res.severity; }
+  function photoVerdict(res) {
+    if (qualityIssues(res).length) return 'kurang_jelas';
+    if (res.isUncertain) return 'ragu';                       // skor di zona ragu (ulkus.js: thr..thrUlcer)
+    return SEV[res.severity] ? res.severity : 'kurang_jelas';  // status tak dikenal -> jangan beri kesimpulan
+  }
+  function noConf(v) { return v === 'kurang_jelas' || v === 'ragu'; }
   function photoSummary(res) {
     var v = photoVerdict(res);
     return { verdict: v, isUlcer: !!res.isUlcer && res.roiFound, confidence: res.confidence, areaFrac: res.areaFrac, lesions: res.lesions, issues: qualityIssues(res) };
@@ -679,7 +701,7 @@
   function photoResultHtml(res) {
     var v = photoVerdict(res), c = SEV[v], issues = qualityIssues(res);
     var showBoxes = res.isUlcer && res.roiFound;
-    var conf = v === 'kurang_jelas' ? '' : '<div class="conf"><div class="conf__head"><span>Keyakinan komputer</span><strong>' + pctConf(res.confidence) + ' <small>(' + confWord(res.confidence) + ')</small></strong></div>' +
+    var conf = noConf(v) ? '' : '<div class="conf"><div class="conf__head"><span>Keyakinan komputer</span><strong>' + pctConf(res.confidence) + ' <small>(' + confWord(res.confidence) + ')</small></strong></div>' +
       '<div class="conf__bar conf--' + confWord(res.confidence) + '"><span style="width:' + Math.round(Math.min(res.confidence, 0.99) * 100) + '%"></span></div></div>';
     return '<section class="card photo-card risk--' + c.tone + '" id="hasil-foto">' +
       '<div class="photo-card__head">' + ic(c.icon) + '<div><h2 class="h3">' + c.label + '</h2><p>' + c.text + '</p></div></div>' +
@@ -693,7 +715,7 @@
           '<p class="small muted">Kotak merah bernomor = area yang mirip luka. Perkiraan luas ±' + pct(res.areaFrac) + ' dari permukaan kaki di foto.</p>' : '') +
       '</div>' +
       '<div class="action-grid">' + photoInputs(true) + '</div>' +
-      '<p class="small muted">Perkiraan komputer (akurasi validasi model ±' + (res.valAcc ? pct(res.valAcc) : '—') + ', bukan 100%). <a class="link-inline" href="#/tentang-model">Tentang model</a></p>' +
+      '<p class="small muted">Perkiraan komputer (akurasi model pada data uji ±' + (res.valAcc ? pct(res.valAcc) : '—') + ', bukan 100%). <a class="link-inline" href="#/tentang-model">Tentang model</a></p>' +
       '</section>';
   }
 
@@ -756,7 +778,8 @@
     var metricsP = loadScript('assets/model/metrics.js', 'CEKKAKI_METRICS').catch(function () { return null; });
     window.CekUlkus.analyze(img, onProg).then(function (res) {
       return metricsP.then(function (m) {
-        if (m && m.cv && m.cv[m.best]) res.valAcc = m.cv[m.best].oof.accuracy;
+        if (m && m.versi === 'foto_utuh' && m.test) { var t = m.test.semua.baru_ragu_dihitung_positif; res.valAcc = (t.tp + t.tn) / t.n; }
+        else if (m && m.cv && m.cv[m.best]) res.valAcc = m.cv[m.best].oof.accuracy;
         res.date = new Date().toISOString();
         photoState.status = 'done'; photoState.result = res;
         track('photo_analysis', { verdict: photoVerdict(res) });
@@ -788,14 +811,81 @@
     });
   }
 
+  /* Bagian B & C untuk model foto utuh (Tahap C: training per foto asal, validasi & test terpisah). */
+  function fotoUtuhHtml(M, n, dec) {
+    var ds = M.dataset, sp = ds.split_foto_asal, sb = ds.split_berkas, lh = ds.pernah_dilihat_model_lama;
+    var T = M.test, a = T.semua, b = T.belum_dilihat_model_lama;
+    var ci = function (r, k) { var c = r['ik95_' + k]; return c && c[0] != null && c[0] === c[0] ? ' <span class="small muted">(IK95 ' + pct(c[0]) + '–' + pct(c[1]) + ')</span>' : ''; };
+    var frac = function (x, y) { return n(x) + '/' + n(y) + ' = <strong>' + pct(y ? x / y : 0) + '</strong>'; };
+    var row = function (lbl, r) {
+      return '<tr><th>' + lbl + '</th><td>' + frac(r.tp, r.tp + r.fn) + ci(r, 'sens') + '</td><td>' + frac(r.tn, r.tn + r.fp) + ci(r, 'spes') + '</td></tr>';
+    };
+    var cmOf = function (r, cap) {
+      return '<table class="cm"><caption>' + cap + '</caption>' +
+        '<thead><tr><th></th><th scope="col">Prediksi: Bukan ulkus</th><th scope="col">Prediksi: Ulkus / ragu</th></tr></thead><tbody>' +
+        '<tr><th scope="row">Sebenarnya: Bukan ulkus</th><td class="cm--ok">' + r.tn + '</td><td class="cm--bad">' + r.fp + '</td></tr>' +
+        '<tr><th scope="row">Sebenarnya: Ulkus</th><td class="cm--bad">' + r.fn + '</td><td class="cm--ok">' + r.tp + '</td></tr></tbody></table>';
+    };
+    var V = M.val, vt = V.pada_thr;
+    var dropT = ds.dibuang.testset_lama, dropL = ds.dibuang.label_bertentangan;
+
+    var data = '<section class="section-block"><h2 class="section-title">' + ic('image') + ' B. Dataset & training</h2><div class="two-col">' +
+      '<div class="card"><h3 class="h4">Data yang dipakai (foto kaki utuh)</h3><table class="tbl"><tbody>' +
+        '<tr><th>Foto asal (sebelum augmentasi)</th><td>' + n(ds.foto_asal_awal) + ' dalam ' + n(ds.kelompok) + ' kelompok foto mirip</td></tr>' +
+        '<tr><th>Dikeluarkan: mirip dengan TestSet terpisah</th><td>' + n(dropT.foto_asal) + ' foto asal</td></tr>' +
+        '<tr><th>Dikeluarkan: label saling bertentangan</th><td>' + n(dropL.foto_asal) + ' foto asal</td></tr>' +
+        '<tr><th>Training</th><td>' + n(sp['train/normal']) + ' normal + ' + n(sp['train/ulcer']) + ' ulkus (' + n(sb['train/normal'] + sb['train/ulcer']) + ' berkas)</td></tr>' +
+        '<tr><th>Validasi (pilih model & ambang)</th><td>' + n(sp['val/normal']) + ' normal + ' + n(sp['val/ulcer']) + ' ulkus</td></tr>' +
+        '<tr><th>Test (dinilai sekali, terakhir)</th><td>' + n(sp['test/normal']) + ' normal + ' + n(sp['test/ulcer']) + ' ulkus</td></tr>' +
+        '<tr><th>TestSet terpisah</th><td>Tidak dipakai sama sekali untuk training/pemilihan model</td></tr>' +
+      '</tbody></table><p class="small muted">Pembagian per kelompok foto asal (bukan per berkas), sehingga salinan augmentasi dan foto yang sangat mirip tidak pernah terbelah antara training, validasi, dan test.</p></div>' +
+      '<div class="card"><h3 class="h4">Strategi training</h3><ol class="plain-list">' +
+        '<li><strong>Pra-latih satu domain</strong> (Alzubaidi 2020): CNN menebak rotasi potongan gambar tanpa label' + (M.pretrain && M.pretrain.final_rotation_accuracy ? ' — akurasi rotasi ' + pct(M.pretrain.final_rotation_accuracy) : '') + '.</li>' +
+        '<li><strong>Multiple Instance Learning</strong>: label cukup per foto (ada/tidak ada ulkus); model belajar sendiri area mana yang mencurigakan.</li>' +
+        '<li><strong>Fine-tune</strong> ' + M.epochs + ' epoch (terbaik: epoch ' + M.epoch_terbaik + '), batch ' + M.batch + ', bobot kelas seimbang; tiap epoch memakai satu salinan acak per foto asal.</li>' +
+        '<li><strong>Augmentasi</strong>: flip, rotasi 90°, kecerahan, kontras, warna, white balance, blur, dan area kaki diperlebar 0–15%.</li>' +
+        '<li><strong>Pemilihan model & ambang hanya dari validasi</strong>: MIL vs rata-rata global (GAP) — dipilih yang spesifisitasnya tertinggi pada sensitivitas ≥ 95%.</li>' +
+        '<li><strong>Kalibrasi</strong> keyakinan dengan temperature scaling (T = ' + dec(M.temperature, 2) + ').</li>' +
+      '</ol></div></div></section>';
+
+    var val = '<section class="section-block"><h2 class="section-title">' + ic('check-circle') + ' C. Hasil validasi & test</h2>' +
+      '<div class="stat-row">' +
+        statTile('Ulkus tertangkap (test)', pct(a.baru_ragu_dihitung_positif.tp / (a.baru_ragu_dihitung_positif.tp + a.baru_ragu_dihitung_positif.fn))) +
+        statTile('Kaki normal benar (test)', pct(a.baru_ragu_dihitung_positif.tn / (a.baru_ragu_dihitung_positif.tn + a.baru_ragu_dihitung_positif.fp))) +
+        statTile('Foto “meragukan” (test)', n(a.baru_ragu.normal + a.baru_ragu.ulcer) + ' / ' + n(a.n)) +
+        statTile('AUC-ROC (validasi)', dec(V.auc, 3)) +
+      '</div>' +
+      '<div class="card"><h3 class="h4">Test: ' + n(T.n) + ' foto (' + n(T.ulcer) + ' ulkus, ' + n(T.normal) + ' normal), dinilai satu kali</h3>' +
+        '<table class="tbl"><thead><tr><th>Aturan</th><th>Ulkus tertangkap (sensitivitas)</th><th>Normal benar (spesifisitas)</th></tr></thead><tbody>' +
+          row('Model ini — ulkus atau meragukan = positif', a.baru_ragu_dihitung_positif) +
+          row('Model ini — hanya vonis ulkus', a.baru_hanya_ulkus) +
+          row('Model sebelumnya (patch, ambang 0,5)', a.lama) +
+        '</tbody></table>' +
+        '<p class="small muted">Semua foto ulkus di test pernah dipakai melatih model sebelumnya, sehingga sensitivitas model sebelumnya terlalu optimistis. Perbandingan yang adil: ' + n(b.n) + ' foto normal yang belum pernah dilihat model sebelumnya — model ini benar ' + frac(b.baru_ragu_dihitung_positif.tn, b.n) + ', model sebelumnya ' + frac(b.lama.tn, b.n) + '.</p></div>' +
+      '<div class="two-col">' +
+        '<div class="card">' + cmOf(a.baru_ragu_dihitung_positif, 'Matriks konfusi test (' + n(a.n) + ' foto)') + '</div>' +
+        '<div class="card"><h3 class="h4">Kurva ROC (validasi, ' + n(V.n) + ' foto)</h3>' + rocSvg(V.roc, V.auc) +
+          '<p class="small muted">Pada ambang ' + dec(vt.thr, 3) + ': sensitivitas ' + pct(vt.sens) + ', spesifisitas ' + pct(vt.spec) + '.</p></div>' +
+      '</div>' +
+      '<div class="card"><h3 class="h4">Rujukan metode</h3><ul class="plain-list">' +
+        '<li>Alzubaidi L. dkk. (2020). DFU_QUTNet: diabetic foot ulcer classification using novel deep convolutional neural network. <em>Multimedia Tools and Applications</em>.</li>' +
+        '<li>Alzubaidi L. dkk. (2020). Towards a better understanding of transfer learning for medical imaging: a case study. <em>Applied Sciences</em>.</li>' +
+        '<li>Ilse M., Tomczak J., Welling M. (2018). Attention-based deep multiple instance learning. <em>ICML</em>.</li>' +
+      '</ul><p class="small muted">Angka di makalah tidak bisa dibandingkan langsung karena protokol pembagian data berbeda. Model ini sengaja dibuat kecil (' + n(M.params) + ' parameter) agar berjalan di HP tanpa internet.</p></div>' +
+      '</section>';
+    return data + val;
+  }
+
   function stageFig(key, cap) {
     return '<figure class="stage-fig"><div class="stage-fig__img" data-stage="' + key + '"></div><figcaption>' + cap + '</figcaption></figure>';
   }
 
   function processHtml(M) {
     var res = photoState.status === 'done' ? photoState.result : null;
-    var best = M.cv[M.best], other = M.cv[M.best === 'pretrained' ? 'scratch' : 'pretrained'] || null;
-    var ds = M.dataset, p = ds.patch;
+    var FU = M.versi === 'foto_utuh';
+    var best = FU ? null : M.cv[M.best], other = FU ? null : (M.cv[M.best === 'pretrained' ? 'scratch' : 'pretrained'] || null);
+    var ds = M.dataset, p = FU ? null : ds.patch;
+    var dec = function (v, d) { return Number(v).toFixed(d).replace('.', ','); };
     var n = function (v) { return Number(v).toLocaleString('id-ID'); };
     var v = res ? photoVerdict(res) : '';
 
@@ -806,17 +896,20 @@
         live: res ? '<dl class="kv kv--compact"><div><dt>Kecerahan</dt><dd>' + res.brightness.toFixed(0) + ' / 255</dd></div><div><dt>Ketajaman (var. Laplacian)</dt><dd>' + res.sharpness.toFixed(0) + '</dd></div><div><dt>Masalah</dt><dd>' + (qualityIssues(res).length ? esc(qualityIssues(res).join(', ')) : 'tidak ada') + '</dd></div></dl>' : '' },
       { t: 'Segmentasi kaki (ROI)', i: 'scan', d: 'Piksel kulit dideteksi dengan aturan ruang warna YCbCr (Cr 133–185, Cb 72–135), dibersihkan dengan operasi morfologi <em>closing</em>, lalu komponen terhubung terbesar dijadikan area kaki (Region of Interest).',
         live: res ? stageFig('mask', 'Masker kulit (berwarna) & kotak ROI (biru). Area kulit: ' + pct(res.skinFrac) + ' foto') : '' },
-      { t: 'Normalisasi skala & intensitas', i: 'ruler', d: 'ROI di-resize sehingga sisi terpanjang 896 px — setara skala patch 224×224 pada dataset training — lalu nilai piksel dinormalisasi ke rentang [−1, 1].',
+      { t: 'Normalisasi skala & intensitas', i: 'ruler', d: (FU ? 'ROI di-resize sehingga sisi terpanjang ' + M.long_side + ' px (sisi pendek minimal 224 px) — sama persis dengan ukuran saat training — lalu nilai piksel dinormalisasi ke rentang [−1, 1].'
+            : 'ROI di-resize sehingga sisi terpanjang 896 px — setara skala patch 224×224 pada dataset training — lalu nilai piksel dinormalisasi ke rentang [−1, 1].'),
         live: res ? stageFig('roi', 'ROI ternormalisasi ' + res.size.nw + '×' + res.size.nh + ' px') : '' },
       { t: 'Ekstraksi fitur (CNN hibrida)', i: 'layers', d: 'CNN ringan (' + n(M.params) + ' parameter): stem konvolusi 3×3 → 4 blok hibrida berisi 4 cabang paralel (1×1, 3×3, 5×5, 3×3 dilasi-2) yang digabung, difusi konvolusi 1×1, dan dijumlahkan dengan jalur <em>residual</em> — mengikuti ide Alzubaidi dkk. (2022) dan DFU_QUTNet (2020).',
         live: res ? stageFig('features', 'Rata-rata aktivasi peta fitur (' + res.grid.w + '×' + res.grid.h + ' sel)') : '' },
+      FU ? { t: 'Skor per area (Multiple Instance Learning)', i: 'scan', d: 'Setiap sel peta fitur diberi skor ulkus (konvolusi 1×1). Skor dirata-rata per jendela 7×7 sel yang digeser per sel; jendela yang kulit kakinya &lt; ' + pct(0.1) + ' diabaikan. Skor foto = jendela tertinggi, lalu dikalibrasi dengan <em>temperature scaling</em> (T = ' + dec(M.temperature, 2) + '). Model dilatih langsung dengan label foto utuh (ada/tidak ada ulkus), tanpa perlu kotak lokasi luka.',
+        live: res ? stageFig('windows', res.grid.windows + ' jendela dinilai, ' + res.windowsPositive + ' positif (merah)') : '' } :
       { t: 'Klasifikasi patch (sliding window)', i: 'scan', d: 'Setiap jendela 7×7 sel (= patch 224×224 px) digeser per 32 px: Global Average Pooling → dense → softmax ber-<em>temperature scaling</em> (T = ' + Number(best.temperature).toFixed(2).replace('.', ',') + ') = probabilitas ulkus. Dihitung sekali untuk seluruh foto (fully-convolutional).',
         live: res ? stageFig('windows', res.grid.windows + ' jendela dinilai, ' + res.windowsPositive + ' positif (merah)') : '' },
       { t: 'Lokalisasi (Class Activation Map)', i: 'target', d: 'Bobot dense dikalikan ke tiap sel peta fitur (CAM, Zhou dkk. 2016) sehingga terlihat bagian foto yang paling mirip ulkus. Sel panas di dalam jendela positif membentuk area lesi; komponen terhubungnya menjadi kotak bernomor.',
         live: res ? stageFig('heat', 'Peta panas CAM: merah = mirip ulkus, biru = kulit normal') : '' },
       { t: 'Fitur jaringan (warna RYB)', i: 'droplet', d: 'Di dalam area lesi, piksel dikelompokkan dengan model warna luka Red–Yellow–Black (HSV): merah = granulasi, kuning = slough/fibrin, hitam = nekrosis.',
         live: res && res.isUlcer ? '<p>Merah ' + pct(res.tissue.merah) + ' • Kuning ' + pct(res.tissue.kuning) + ' • Hitam ' + pct(res.tissue.hitam) + '</p>' : (res ? '<p class="muted">Tidak dihitung (tidak ada lesi).</p>' : '') },
-      { t: 'Keputusan foto & penggabungan dengan jawaban', i: 'check-circle', d: '<strong>Luka</strong> jika probabilitas jendela tertinggi ≥ 0,5. Luas lesi = piksel berwarna luka di dalam sel yang ditandai CNN (ambang sel 0,7) dibagi luas kaki. <strong>Luas/berat</strong> jika luas ≥ 10%, ATAU hitam ≥ 25% lesi (luas ≥ 1%), ATAU ≥ 2 lesi dengan luas ≥ 5%. Hasil foto <strong>tidak pernah menurunkan</strong> warna triase dari jawaban gejala; bila foto melihat luka tetapi pengguna menjawab tidak ada luka, pengguna diminta memeriksa ulang dan jawabannya yang dipakai.',
+      { t: 'Keputusan foto & penggabungan dengan jawaban', i: 'check-circle', d: (FU ? 'Skor foto &lt; ' + dec(M.thr, 3) + ' = <strong>tidak tampak luka</strong>; ' + dec(M.thr, 3) + '–' + dec(M.thrUlcer, 3) + ' = <strong>meragukan</strong> (diminta cek langsung/foto ulang); ≥ ' + dec(M.thrUlcer, 3) + ' = <strong>luka</strong>. Kedua ambang dipilih dari data validasi saja (sensitivitas ≥ 95% dan spesifisitas ≥ 95%).' : '<strong>Luka</strong> jika probabilitas jendela tertinggi ≥ 0,5.') + ' Luas lesi = piksel berwarna luka di dalam sel yang ditandai CNN (ambang sel 0,7) dibagi luas kaki. <strong>Luas/berat</strong> jika luas ≥ 10%, ATAU hitam ≥ 25% lesi (luas ≥ 1%), ATAU ≥ 2 lesi dengan luas ≥ 5%. Hasil foto <strong>tidak pernah menurunkan</strong> warna triase dari jawaban gejala; bila foto melihat luka tetapi pengguna menjawab tidak ada luka, pengguna diminta memeriksa ulang dan jawabannya yang dipakai.',
         live: res ? '<p><strong>' + SEV[v].label + '</strong> — probabilitas ulkus maks. ' + pct(res.prob, 1) + ', keyakinan ' + pct(res.confidence, 1) + ', luas lesi ' + pct(res.areaFrac, 1) + ', waktu ' + (res.ms / 1000).toFixed(1).replace('.', ',') + ' detik.</p>' + stageFig('final', 'Keluaran akhir yang ditampilkan ke pengguna') : '' }
     ];
 
@@ -827,6 +920,7 @@
         return '<li class="pipeline__step"><div class="pipeline__num">' + (i + 1) + '</div><div class="pipeline__body"><h3 class="h4">' + ic(s.i) + ' ' + s.t + '</h3><p>' + s.d + '</p>' + (s.live ? '<div class="pipeline__live">' + s.live + '</div>' : '') + '</div></li>';
       }).join('') + '</ol></section>';
 
+    if (FU) return pipe + fotoUtuhHtml(M, n, dec) + limHtml(M, FU);
     var ab = M.ablation_prev, pj = best.per_jenis;
     var data = '<section class="section-block"><h2 class="section-title">' + ic('image') + ' B. Dataset & training</h2><div class="two-col">' +
       '<div class="card"><h3 class="h4">Data yang dipakai</h3><table class="tbl"><tbody>' +
@@ -896,16 +990,22 @@
       '</ul><p class="small muted">Angka di makalah tidak bisa dibandingkan langsung karena protokol pembagian data berbeda. Model ini sengaja dibuat kecil agar berjalan di HP tanpa internet.</p></div>' +
       '</section>';
 
-    var lim = '<section class="section-block"><h2 class="section-title">' + ic('alert-triangle') + ' D. Keterbatasan</h2><div class="card"><ul class="plain-list">' +
+    return pipe + data + val + limHtml(M, FU);
+  }
+
+  function limHtml(M, FU) {
+    return '<section class="section-block"><h2 class="section-title">' + ic('alert-triangle') + ' D. Keterbatasan</h2><div class="card"><ul class="plain-list">' +
       '<li>Dataset tidak memiliki label tingkat keparahan (mis. Wagner/Texas). Kategori <em>luas/berat</em> adalah aturan berbasis luas lesi & warna jaringan, <strong>belum divalidasi klinis</strong>.</li>' +
-      '<li>Negatif dari foto asli diambil di luar kotak ulkus yang diketahui; sebagian kecil label negatif bisa keliru.</li>' +
-      '<li>Evaluasi akhir sebaiknya memakai TestSet terpisah dan foto klinis lokal (warna kulit, kamera HP, pencahayaan Indonesia).</li>' +
+      (FU ? '<li>Data uji kecil (' + M.test.ulcer + ' foto ulkus), sehingga rentang ketidakpastian sensitivitas lebar. Sebagian foto berlabel ulkus tampak tanpa luka jelas; label perlu ditinjau tenaga kesehatan.</li>' +
+            '<li>Latar foto di dataset tidak seimbang (mis. kursi biru lebih sering pada foto kaki normal); model bisa ikut terpengaruh latar.</li>' +
+            '<li>Evaluasi lanjutan sebaiknya memakai TestSet terpisah dan foto klinis lokal (warna kulit, kamera HP, pencahayaan Indonesia).</li>'
+          : '<li>Negatif dari foto asli diambil di luar kotak ulkus yang diketahui; sebagian kecil label negatif bisa keliru.</li>' +
+            '<li>Evaluasi akhir sebaiknya memakai TestSet terpisah dan foto klinis lokal (warna kulit, kamera HP, pencahayaan Indonesia).</li>') +
       '<li>Model hanya mengenal 2 kelas (ulkus vs bukan ulkus). Kalus, lepuh, kuku, tato, kotoran, atau warna kulit yang sangat gelap bisa memengaruhi hasil.</li>' +
       '<li>Foto tidak dapat menilai neuropati, sirkulasi darah, atau infeksi dalam — karena itu jawaban gejala selalu menjadi penentu utama triase.</li>' +
       '<li>Bukan alat kesehatan bersertifikat; hanya untuk edukasi & skrining awal.</li>' +
       '</ul><p class="small muted">Model dilatih ' + esc(M.generated) + ' • seed ' + M.seed + ' • durasi ' + String(M.duration_min).replace('.', ',') + ' menit (CPU).</p></div></section>';
 
-    return pipe + data + val + lim;
   }
 
   function statTile(label, value) { return '<div class="stat-tile"><strong>' + value + '</strong><span>' + label + '</span></div>'; }
@@ -1121,7 +1221,7 @@
       r.reasons.forEach(function (x) { L.push('- ' + x); });
       if (r.photo) {
         L.push('', 'Foto kaki (perkiraan komputer): ' + SEV[r.photo.verdict].label.replace('Foto: ', ''));
-        if (r.photo.verdict !== 'kurang_jelas') L.push('- Keyakinan: ' + pctConf(r.photo.confidence));
+        if (!noConf(r.photo.verdict)) L.push('- Keyakinan: ' + pctConf(r.photo.confidence));
         if (r.photo.isUlcer && r.photo.verdict !== 'kurang_jelas') L.push('- Area ditandai: ' + r.photo.lesions + ', luas ±' + pct(r.photo.areaFrac) + ' permukaan kaki di foto');
       }
       L.push('', 'Saran: ' + stripTags(t.title));
@@ -1176,7 +1276,7 @@
           '<dl class="kv"><div><dt>Dasar hasil</dt><dd><ul class="plain-list">' + r.reasons.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></dd></div>' +
           '<div><dt>Tes sentuhan</dt><dd>' + (r.ipttDone ? r.ipttNumb + ' dari 6 titik tidak terasa' : 'Tidak dilakukan') + '</dd></div>' +
           (ph ? '<div><dt>Foto kaki (perkiraan komputer)</dt><dd>' + SEV[ph.verdict].label.replace('Foto: ', '') +
-            (ph.verdict !== 'kurang_jelas' ? ' — keyakinan ' + pctConf(ph.confidence) : '') +
+            (!noConf(ph.verdict) ? ' — keyakinan ' + pctConf(ph.confidence) : '') +
             (ph.isUlcer && ph.verdict !== 'kurang_jelas' ? '; ' + ph.lesions + ' area, ±' + pct(ph.areaFrac) + ' permukaan kaki' : '') + '</dd></div>' : '') +
           '<div><dt>Yang perlu dilakukan</dt><dd>' + t.title + '<ol class="action-list action-list--sm">' + t.actions.map(function (a) { return '<li>' + a + '</li>'; }).join('') + '</ol></dd></div></dl></section>' +
         '<p class="summary-card__note">' + ic('info') + '<span>Hasil ini adalah skrining awal mandiri, <strong>bukan diagnosis</strong>. Tunjukkan kepada tenaga kesehatan.</span></p>' +

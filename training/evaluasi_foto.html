@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evaluasi per foto - CekKaki</title>
+<!-- Simpan berkas ini di folder training/. Semua foto diproses di browser, tidak ada yang dikirim. -->
+<style>
+  body{font:16px/1.5 system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#0f172a;background:#fff}
+  h1{font-size:24px;margin:0 0 8px} h2{font-size:18px;margin:28px 0 8px}
+  label{display:block;margin:10px 0} button{font:inherit;padding:8px 16px;margin:8px 8px 8px 0;cursor:pointer}
+  .scroll{overflow-x:auto} table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid #cbd5e1;padding:6px 8px;text-align:left;vertical-align:top}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tr.salah td{background:#fef2f2} tr.ragu td{background:#fffbeb} img{height:110px;display:block}
+</style>
+</head>
+<body>
+<h1>Evaluasi per foto utuh</h1>
+<p>Pilih foto validasi yang tidak ikut dilatih. Jangan memakai TestSet di sini, karena ambang dipilih dari hasil ini.</p>
+<label>Folder foto <b>ulkus</b> <input id="inUlkus" type="file" webkitdirectory multiple></label>
+<label>Folder foto <b>tanpa ulkus</b> (sehat, kalus, lecet) <input id="inSehat" type="file" webkitdirectory multiple></label>
+<label>Target sensitivitas <input id="target" type="number" min="50" max="100" value="95" style="width:70px"> %</label>
+<button id="run">Jalankan</button><button id="csv" disabled>Unduh CSV</button>
+<p id="status" role="status"></p>
+<div id="hasil"></div>
+
+<script src="../assets/model/ulkus-model.js"></script>
+<script src="../assets/js/ulkus.js"></script>
+<script>
+(function () {
+  'use strict';
+  var SCALES = [896, 1344], WINDOWS = [1, 3, 5], rows = [];
+  var $ = function (id) { return document.getElementById(id); };
+  var pct = function (v) { return isFinite(v) ? (v * 100).toFixed(1) + '%' : '-'; };
+
+  // Selang kepercayaan Wilson 95% untuk proporsi k dari n
+  function wilson(k, n) {
+    if (!n) return '-';
+    var z = 1.96, p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d;
+    var h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+    return pct(Math.max(0, c - h)) + ' sampai ' + pct(Math.min(1, c + h));
+  }
+
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  function table(headers, body) {
+    var wrap = el('div', undefined, 'scroll'), t = el('table'), tr = el('tr');
+    headers.forEach(function (h) { tr.appendChild(el('th', h)); });
+    t.appendChild(tr); body.forEach(function (r) { t.appendChild(r); });
+    wrap.appendChild(t); return wrap;
+  }
+
+  function images(input) {
+    return Array.prototype.filter.call(input.files, function (f) { return /\.(jpe?g|png|webp|bmp)$/i.test(f.name); });
+  }
+
+  // Urutan EXIF diterapkan otomatis oleh elemen <img>, sama seperti di aplikasi
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { resolve({ img: img, url: url }); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Gambar tidak bisa dibuka')); };
+      img.src = url;
+    });
+  }
+
+  function kth(probs, k) { return probs[Math.min(k, probs.length) - 1]; }
+
+  function verdict(r) {
+    if (!r.roiFound) return 'tidak jelas';
+    return r.isUlcer ? 'ulkus' : r.isUncertain ? 'ragu' : 'normal';
+  }
+
+  async function evaluate(file, truth) {
+    var cfg = CekUlkus.CFG, original = cfg.longSide, row = { file: file.name, truth: truth, probs: {} };
+    var loaded = await loadImage(file);
+    try {
+      for (var i = 0; i < SCALES.length; i++) {
+        cfg.longSide = SCALES[i];
+        var r = await CekUlkus.analyze(loaded.img);
+        row.probs[SCALES[i]] = r.topProbs;
+        if (SCALES[i] === original) {
+          row.verdict = verdict(r); row.outside = r.probOutside;
+          row.quality = r.quality.join('; '); row.thumb = r.stages.heat.toDataURL('image/jpeg', 0.7);
+        }
+      }
+    } finally { cfg.longSide = original; URL.revokeObjectURL(loaded.url); }
+    return row;
+  }
+
+  // Ambang tertinggi yang masih mencapai target sensitivitas, untuk tiap gabungan skala & jumlah jendela
+  function sweep(target) {
+    var out = [];
+    SCALES.forEach(function (scale) {
+      WINDOWS.forEach(function (k) {
+        var pos = [], neg = [];
+        rows.forEach(function (r) { (r.truth === 'ulkus' ? pos : neg).push(kth(r.probs[scale], k)); });
+        for (var t = 99; t >= 1; t--) {
+          var thr = t / 100, tp = pos.filter(function (p) { return p >= thr; }).length;
+          if (tp / pos.length >= target || t === 1) {
+            var tn = neg.filter(function (p) { return p < thr; }).length;
+            out.push({ scale: scale, k: k, thr: thr, tp: tp, np: pos.length, tn: tn, nn: neg.length }); break;
+          }
+        }
+      });
+    });
+    return out.sort(function (a, b) { return b.tn - a.tn || b.tp - a.tp || a.scale - b.scale || a.k - b.k; });
+  }
+
+  function isWrong(r) { return (r.truth === 'ulkus' && r.verdict === 'normal') || (r.truth === 'tanpa ulkus' && r.verdict === 'ulkus'); }
+
+  function cause(r) {
+    var cfg = CekUlkus.CFG, main = r.probs[cfg.longSide][0], big = r.probs[1344][0];
+    if (r.truth === 'ulkus' && r.verdict === 'normal') {
+      if (r.outside >= cfg.thr) return 'Area mencurigakan dianggap latar oleh masker kaki';
+      if (big >= cfg.thr) return 'Luka terlalu kecil di skala ' + cfg.longSide + ', terlihat di 1344';
+      return 'CNN tidak mengenali luka ini, perlu data latih serupa';
+    }
+    if (r.truth === 'tanpa ulkus' && r.verdict === 'ulkus') return 'Alarm palsu ' + pct(main) + ', tambahkan foto serupa ke data sehat';
+    return r.quality || '';
+  }
+
+  function render() {
+    var box = $('hasil'); box.textContent = '';
+    var pos = rows.filter(function (r) { return r.truth === 'ulkus'; }), neg = rows.filter(function (r) { return r.truth !== 'ulkus'; });
+    var count = function (a, v) { return a.filter(function (r) { return r.verdict === v; }).length; };
+
+    box.appendChild(el('h2', 'Hasil aturan saat ini'));
+    box.appendChild(table(['Kelas sebenarnya', 'Jumlah', 'Ulkus', 'Ragu', 'Normal', 'Tidak jelas'], [['Ulkus', pos], ['Tanpa ulkus', neg]].map(function (g) {
+      var tr = el('tr');
+      [g[0], g[1].length, count(g[1], 'ulkus'), count(g[1], 'ragu'), count(g[1], 'normal'), count(g[1], 'tidak jelas')].forEach(function (v) { tr.appendChild(el('td', String(v))); });
+      return tr;
+    })));
+    var caught = count(pos, 'ulkus'), clean = count(neg, 'normal');
+    box.appendChild(el('p', 'Ulkus langsung tertangkap: ' + pct(caught / pos.length) + ' (IK 95% ' + wilson(caught, pos.length) + '). ' +
+      'Kaki tanpa ulkus langsung dinyatakan normal: ' + pct(clean / neg.length) + ' (IK 95% ' + wilson(clean, neg.length) + ').'));
+
+    box.appendChild(el('h2', 'Pilihan ambang untuk target sensitivitas'));
+    box.appendChild(el('p', 'Urut dari alarm palsu paling sedikit. Satu ambang, tanpa zona ragu. Skala = CFG.longSide, jendela = CFG.minWindows.'));
+    box.appendChild(table(['Skala', 'Jendela', 'Ambang', 'Sensitivitas', 'IK 95%', 'Spesifisitas', 'IK 95%'], sweep(Number($('target').value) / 100).map(function (s) {
+      var tr = el('tr');
+      [s.scale, s.k, s.thr.toFixed(2), pct(s.tp / s.np), wilson(s.tp, s.np), pct(s.tn / s.nn), wilson(s.tn, s.nn)].forEach(function (v) { tr.appendChild(el('td', String(v))); });
+      return tr;
+    })));
+
+    box.appendChild(el('h2', 'Rincian foto'));
+    var order = function (r) { return isWrong(r) ? 0 : r.verdict === 'ragu' || r.verdict === 'tidak jelas' ? 1 : 2; };
+    box.appendChild(table(['Peta panas', 'Berkas', 'Sebenarnya', 'Hasil', 'Skor 896', 'Skor 1344', 'Catatan'], rows.slice().sort(function (a, b) { return order(a) - order(b); }).map(function (r) {
+      var tr = el('tr', undefined, ['salah', 'ragu', ''][order(r)]), td = el('td'), im = el('img');
+      im.src = r.thumb; im.alt = 'Peta panas ' + r.file; td.appendChild(im); tr.appendChild(td);
+      [r.file, r.truth, r.verdict, pct(r.probs[896][0]), pct(r.probs[1344][0]), cause(r)].forEach(function (v) { tr.appendChild(el('td', v)); });
+      return tr;
+    })));
+  }
+
+  $('run').onclick = async function () {
+    var jobs = images($('inUlkus')).map(function (f) { return [f, 'ulkus']; }).concat(images($('inSehat')).map(function (f) { return [f, 'tanpa ulkus']; }));
+    if (!window.CekUlkus || !window.CEKKAKI_MODEL) { $('status').textContent = 'ulkus.js atau ulkus-model.js tidak ditemukan. Simpan halaman ini di folder training/.'; return; }
+    if (!images($('inUlkus')).length || !images($('inSehat')).length) { $('status').textContent = 'Pilih kedua folder dulu.'; return; }
+    rows = []; $('run').disabled = true; $('csv').disabled = true; $('hasil').textContent = '';
+    var failed = [];
+    for (var i = 0; i < jobs.length; i++) {
+      $('status').textContent = 'Memproses ' + (i + 1) + ' dari ' + jobs.length + ': ' + jobs[i][0].name;
+      try { rows.push(await evaluate(jobs[i][0], jobs[i][1])); } catch (e) { failed.push(jobs[i][0].name + ' (' + e.message + ')'); }
+    }
+    $('run').disabled = false;
+    var ok = ['ulkus', 'tanpa ulkus'].every(function (t) { return rows.some(function (r) { return r.truth === t; }); });
+    $('status').textContent = 'Selesai: ' + rows.length + ' foto.' + (failed.length ? ' Gagal: ' + failed.join(', ') : '') + (ok ? '' : ' Setiap kelas perlu minimal satu foto yang terbaca.');
+    if (ok) { render(); $('csv').disabled = false; }
+  };
+  $('target').onchange = function () { if (!$('csv').disabled) render(); };
+
+  $('csv').onclick = function () {
+    var q = function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; };
+    var lines = [['berkas', 'sebenarnya', 'hasil', 'skor_896', 'skor_1344', 'skor_di_luar_kaki', 'catatan'].join(',')].concat(rows.map(function (r) {
+      return [q(r.file), q(r.truth), q(r.verdict), r.probs[896][0].toFixed(4), r.probs[1344][0].toFixed(4), r.outside.toFixed(4), q(cause(r))].join(',');
+    }));
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }));
+    a.download = 'evaluasi_foto.csv'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  };
+})();
+</script>
+</body>
+</html>

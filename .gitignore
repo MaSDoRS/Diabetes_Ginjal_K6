@@ -1,9 +1,12 @@
 # Dataset gambar medis — jangan diunggah ke publik (ukuran besar & lisensi/privasi)
 dataset ulkus/
 dataset*/
+test.v1i.folder/
 
 # Hasil sementara training (model keras, log, array numpy, bobot pra-latih)
 training/out/
+training/out_foto/
+training/audit_foto/
 __pycache__/
 *.pyc
 

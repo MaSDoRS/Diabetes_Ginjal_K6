@@ -83,6 +83,9 @@ dup = json.load(open(OUT / "duplikat.json"))
 LEAK = set(x.replace("\\", "/") for x in dup["bocor_ke_testset"]) | set(dup["bocor_ke_testset"])
 PETA = json.load(open(OUT / "peta_patch.json")) if (OUT / "peta_patch.json").exists() else {}
 N_NEG_PER_IMG = 4
+N_PER_HEALTHY = 8                       # jumlah crop dari tiap foto kaki sehat utuh
+FOTO_UTUH = ROOT / "foto_utuh" / "train"  # opsional: sehat/ dan mirip_ulkus/, nama file P01_xxx.jpg
+LABEL_SALAH = ROOT / "training" / "label_salah"  # salin crop berlabel keliru dari out/salah_oof ke sini
 
 
 def files(sub):
@@ -93,7 +96,20 @@ def rel(p):
     return str(p.relative_to(DS))
 
 
+def sample_id(name):
+    """ID pendek & stabil untuk satu sampel (dipakai di nama file out/salah_oof)."""
+    return hashlib.md5(name.replace("\\", "/").encode("utf-8")).hexdigest()[:12]
+
+
+def load_excluded_ids():
+    """ID sampel yang labelnya sudah dinyatakan keliru oleh pemeriksa manusia."""
+    if not LABEL_SALAH.exists():
+        return set()
+    return {p.stem.split("_")[-1] for p in LABEL_SALAH.rglob("*") if p.suffix.lower() in EXT}
+
+
 def load_patches():
+    excluded = load_excluded_ids()
     X, y, hashes, md5s, names = [], [], [], set(), []
     stat = {"total": 0, "bocor_testset": 0, "duplikat": 0}
     for label, sub in ((0, "Patches/Normal(Healthy skin)"), (1, "Patches/Abnormal(Ulcer)")):
@@ -105,6 +121,8 @@ def load_patches():
             if m in md5s:
                 stat["duplikat"] += 1; continue
             md5s.add(m)
+            if sample_id(rel(p)) in excluded:
+                continue
             a = load_rgb(p, size=S)
             X.append(a); y.append(label); hashes.append(dhash(a)); names.append(rel(p).replace("\\", "/"))
     stat["patch_unik"] = len(X)
@@ -112,14 +130,18 @@ def load_patches():
 
     # ---- sampel tambahan dari foto asli (lokasi ulkus diketahui lewat petakan_patch.py)
     srcs = [PETA[n]["src"] if n in PETA else None for n in names]
-    xs, ys, ss, kind = load_context(names)
+    ctx, healthy = load_context(names), load_healthy()
+    xs, ys, ss, kind = [c + h for c, h in zip(ctx, healthy)]
     for a, l, s, k in zip(xs, ys, ss, kind):
+        if sample_id(k) in excluded:
+            continue
         X.append(a); y.append(l); srcs.append(s); hashes.append(dhash(a)); names.append(k)
-    stat["negatif_foto_asli"] = int(sum(1 for k in kind if k.startswith("neg:")))
-    stat["positif_konteks"] = int(sum(1 for k in kind if k.startswith("ctx:")))
+    for key, prefix in (("negatif_foto_asli", "neg:"), ("positif_konteks", "ctx:"), ("negatif_kaki_sehat", "sehat:")):
+        stat[key] = int(sum(1 for k in names if k.startswith(prefix)))
+    stat["label_dikecualikan"] = len(excluded)
     X = np.stack(X); y = np.array(y)
 
-    # ---- kelompok: foto asal yang sama ATAU near-duplicate (dHash <= 6) -> union-find
+    # ---- kelompok: foto asal yang sama ATAU near-duplicate (dHash <= 3) -> union-find
     n = len(hashes); parent = list(range(n))
     def f(i):
         while parent[i] != i:
@@ -159,7 +181,9 @@ def _iou_any(b, boxes):
 def load_context(names):
     """Dari foto asli yang lokasi ulkusnya diketahui:
        - negatif: crop di luar semua kotak ulkus (+ margin) -> latar, tepi kaki, jari, kulit sehat;
-       - positif berkonteks: kotak ulkus diperbesar 1,5x (ulkus tampak lebih kecil, mirip foto utuh)."""
+       - positif berkonteks: kotak ulkus diperbesar 1,5x dan 2-3,5x (ulkus tampak kecil, mirip foto utuh).
+       Skala negatif dibuat selebar skala positif supaya model tidak menebak dari jarak foto.
+       Foto asli yang mirip TestSet dilewati."""
     rng = random.Random(SEED)
     by_src = {}
     for n in names:
@@ -167,6 +191,8 @@ def load_context(names):
             by_src.setdefault(PETA[n]["src"], []).append(PETA[n]["box"])
     X, Y, S_, K = [], [], [], []
     for src, boxes in sorted(by_src.items()):
+        if src.replace("\\", "/") in LEAK:
+            continue
         try:   # tanpa exif_transpose: koordinat peta dihitung pada piksel mentah
             im = Image.open(DS / src).convert("RGB")
         except Exception:
@@ -179,18 +205,75 @@ def load_context(names):
         got, tries = 0, 0
         while got < N_NEG_PER_IMG and tries < 200:
             tries += 1
-            s = int(side * rng.uniform(0.9, 1.6)); s = min(s, W, H)
+            s = int(side * rng.uniform(0.9, 3.0)); s = min(s, W, H)
             x0 = rng.randint(0, W - s); y0 = rng.randint(0, H - s)
             if _iou_any([x0, y0, x0 + s, y0 + s], grow):
                 continue
             X.append(np.asarray(im.crop((x0, y0, x0 + s, y0 + s)).resize((S, S), Image.BICUBIC), dtype=np.uint8))
             Y.append(0); S_.append(src); K.append(f"neg:{src}:{x0},{y0},{s}"); got += 1
         for b in boxes[:2]:
-            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2; s = min(int(max(b[2] - b[0], b[3] - b[1]) * 1.5), W, H)
-            x0 = int(min(max(0, cx - s / 2), W - s)); y0 = int(min(max(0, cy - s / 2), H - s))
-            X.append(np.asarray(im.crop((x0, y0, x0 + s, y0 + s)).resize((S, S), Image.BICUBIC), dtype=np.uint8))
-            Y.append(1); S_.append(src); K.append(f"ctx:{src}:{x0},{y0},{s}")
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2; box_side = max(b[2] - b[0], b[3] - b[1])
+            previous = 0
+            for factor in (1.5, rng.uniform(2.0, 3.5)):
+                s = min(int(box_side * factor), W, H)
+                if s < previous * 1.15:     # foto terlalu sempit: crop kedua hampir sama -> lewati
+                    continue
+                previous = s
+                x0 = int(min(max(0, cx - s / 2), W - s)); y0 = int(min(max(0, cy - s / 2), H - s))
+                X.append(np.asarray(im.crop((x0, y0, x0 + s, y0 + s)).resize((S, S), Image.BICUBIC), dtype=np.uint8))
+                Y.append(1); S_.append(src); K.append(f"ctx:{src}:{x0},{y0},{s}")
     return X, Y, S_, K
+
+
+def skin_fraction(arr):
+    """Proporsi piksel kulit, aturan sama dengan isSkin() di ulkus.js."""
+    r, g, b = [arr[..., i].astype(np.float32) for i in range(3)]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+    return float(((luma > 40) & (cr >= 133) & (cr <= 185) & (cb >= 72) & (cb <= 135)).mean())
+
+
+def load_healthy():
+    """Crop negatif dari foto kaki tanpa ulkus (sehat, kalus, lecet) pada skala yang sama dengan inferensi:
+       jendela 224 px pada sisi panjang 896 px = 1/4 sisi panjang foto."""
+    rng = random.Random(SEED + 1)
+    X, Y, S_, K = [], [], [], []
+    for sub in ("sehat", "mirip_ulkus"):
+        folder = FOTO_UTUH / sub
+        if not folder.exists():
+            continue
+        for p in sorted(q for q in folder.rglob("*") if q.suffix.lower() in EXT):
+            try:
+                arr = load_rgb(p)
+            except Exception as err:
+                log("Lewati", p.name, "-", err); continue
+            H, W, _ = arr.shape
+            patient = f"{p.stem.split('_')[0]}"      # P01_kiri.jpg -> P01, satu pasien = satu grup
+            got, tries = 0, 0
+            while got < N_PER_HEALTHY and tries < 200:
+                tries += 1
+                s = min(int(max(H, W) * rng.uniform(0.18, 0.35)), H, W)
+                x0 = rng.randint(0, W - s); y0 = rng.randint(0, H - s)
+                crop = arr[y0:y0 + s, x0:x0 + s]
+                if skin_fraction(crop) < 0.2:
+                    continue
+                X.append(np.asarray(Image.fromarray(crop).resize((S, S), Image.BICUBIC), dtype=np.uint8))
+                Y.append(0); S_.append("pasien:" + patient)
+                K.append(f"sehat:{sub}/{p.name}:{x0},{y0},{s}"); got += 1
+    return X, Y, S_, K
+
+
+def save_oof_errors(X, y, prob, names):
+    """Simpan semua crop yang salah ditebak untuk diperiksa manusia."""
+    root = OUT / "salah_oof"
+    for kind, mask in (("fp", (prob >= 0.5) & (y == 0)), ("fn", (prob < 0.5) & (y == 1))):
+        folder = root / kind; folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("*.jpg"):
+            old.unlink()
+        for i in np.nonzero(mask)[0]:
+            Image.fromarray(X[i]).save(folder / f"{prob[i]:.2f}_{sample_id(names[i])}.jpg", quality=92)
+    log("Crop salah tebak disimpan di", root)
 
 
 def load_pretext():
@@ -493,10 +576,12 @@ def main():
             "AUC", round(auc, 4), "T", T)
     best = "pretrained" if "scratch" not in summary or summary["pretrained"]["oof"]["f1"] >= summary["scratch"]["oof"]["f1"] else "scratch"
     log("Strategi terbaik:", best)
-    pb = (softmax_p(res[best]["logits"], summary[best]["temperature"]) >= 0.5).astype(int)
-    kinds = np.array(["neg" if n.startswith("neg:") else "ctx" if n.startswith("ctx:") else "patch" for n in names])
+    prob_oof = softmax_p(res[best]["logits"], summary[best]["temperature"])
+    pb = (prob_oof >= 0.5).astype(int)
+    save_oof_errors(X, y, prob_oof, names)
+    kinds = np.array([n.split(":")[0] if n.startswith(("neg:", "ctx:", "sehat:")) else "patch" for n in names])
     summary[best]["per_jenis"] = {k: dict(n=int((kinds == k).sum()), benar=int(((pb == y) & (kinds == k)).sum()))
-                                  for k in ("patch", "neg", "ctx")}
+                                  for k in ("patch", "neg", "ctx", "sehat") if (kinds == k).any()}
     log("Per jenis sampel:", summary[best]["per_jenis"])
 
     # ---- model final: semua patch (tanpa TestSet), inisialisasi strategi terbaik
