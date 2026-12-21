@@ -146,6 +146,7 @@
     'stethoscope': '<path d="M5 3v5a5 5 0 0 0 10 0V3"/><path d="M10 13v3a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="12" r="2"/>',
     'camera': '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/>',
     'eye': '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    'eye-off': '<path d="M9.9 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/>',
     'shield': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
     'clock': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -204,12 +205,17 @@
     var credit = 'Foto: ' + esc(p.author) + ' · <a href="' + esc(p.licenseUrl) + '" target="_blank" rel="noopener">' + esc(p.license) + '</a> · <a href="' + esc(p.sourceUrl) + '" target="_blank" rel="noopener">Wikimedia Commons</a>';
     return '<figure class="rphoto' + (p.sensitive ? ' is-sensitive' : '') + (cls ? ' ' + cls : '') + '">' +
       '<div class="rphoto__frame"><img src="' + esc(p.src) + '" alt="' + esc(p.alt) + '" loading="lazy" width="' + (p.w || 640) + '" height="' + (p.h || 480) + '"' + (p.pos ? ' style="object-position:' + esc(p.pos) + '"' : '') + '>' +
-      (p.sensitive ? '<button type="button" class="rphoto__reveal" data-action="reveal-photo">' + ic('eye') + '<span>Foto luka nyata<br><small>Ketuk untuk melihat</small></span></button>' : '') +
+      (p.sensitive ? '<button type="button" class="rphoto__reveal" data-action="reveal-photo">' + ic('eye') + '<span>Foto luka nyata<br><small>Ketuk untuk melihat</small></span></button>' +
+        '<button type="button" class="rphoto__hide" data-action="hide-photo">' + ic('eye-off') + '<span>Buramkan lagi</span></button>' : '') +
       '</div><figcaption>' + (caption ? '<span>' + caption + '</span>' : '') + '<small class="rphoto__credit">' + credit + '</small></figcaption></figure>';
   }
 
   /* Ilustrasi langkah pertolongan pertama: assets/js/ilustrasi.js (dipakai juga oleh poster) */
-  var faArt = window.CekIlustrasi.faArt;
+  var FA_IMG = { cuci: 1, bilas: 1, keringkan: 1, tutup: 1, istirahat: 1, faskes: 1 };   // assets/img/ilustrasi/fa-<nama>.jpg
+  function faArt(name) {
+    if (FA_IMG[name]) return '<img class="fa-art fa-art--img" src="assets/img/ilustrasi/fa-' + name + '.jpg" alt="" loading="lazy" width="720" height="480">';
+    return window.CekIlustrasi.faArt(name);
+  }
 
   /* Titik IpTT (koordinat global pada viewBox 0 0 300 250) */
   var IPTT_POS = [[190, 52], [248, 70], [226, 48], [110, 52], [52, 70], [74, 48]];
@@ -294,6 +300,20 @@
   /* =========================================================
    *  HALAMAN: BERANDA (EDUKASI)
    * ======================================================= */
+  /* Foto pendamping tiap topik edukasi di beranda: [kunci foto, keterangan] */
+  var EDU_PHOTO = {
+    diabetes: { art: 'assets/img/ilustrasi/diabetes.jpg', alt: 'Ilustrasi alat cek gula darah dengan tetes darah, apel, dan obat', cap: 'Cek gula darah teratur membantu mencegah kerusakan saraf dan pembuluh darah.' },
+    neuropati: { art: 'assets/img/ilustrasi/neuropati.jpg', alt: 'Ilustrasi telapak kaki dengan saraf yang terganggu dan rasa kesemutan di ujung jari', cap: 'Kerusakan saraf biasanya mulai dari ujung jari kaki.' },
+    ulkus: { photo: 'ulkus', cap: 'Contoh ulkus diabetik di telapak kaki.' }
+  };
+  function eduFig(e) {
+    var f = EDU_PHOTO[e.id];
+    if (!f) return '';
+    if (f.photo) return photoFig(f.photo, f.cap, 'edu-card__media');
+    return '<figure class="rphoto edu-card__media edu-card__media--art"><div class="rphoto__frame"><img src="' + f.art + '" alt="' + esc(f.alt) + '" loading="lazy" width="800" height="600"></div>' +
+      '<figcaption><span>' + f.cap + '</span></figcaption></figure>';
+  }
+
   function renderHome() {
     var last = store.get(K.cek, null);
     var lastCard = '';
@@ -321,13 +341,14 @@
       (lastCard ? '<section class="container section">' + lastCard + '</section>' : '') +
 
       '<section class="container section"><h2 class="section-title">' + ic('book') + ' Yang perlu Anda ketahui</h2>' +
-        '<div class="edu-grid">' + D.homeEdu.map(function (e) {
-          var pic = e.id === 'ulkus' ? photoFig('ulkus', 'Contoh ulkus diabetik di telapak kaki.') : e.id === 'neuropati' ? photoFig('neuropati', '') : '';
-          return '<article class="edu-card edu-card--' + e.id + '" id="edu-' + e.id + '">' +
+        '<div class="edu-rows">' + D.homeEdu.map(function (e) {
+          var pic = eduFig(e);
+          return '<article class="edu-card edu-card--' + e.id + (pic ? '' : ' edu-card--nopic') + '" id="edu-' + e.id + '">' + pic +
+            '<div class="edu-card__body">' +
             '<header><span class="edu-card__num">' + e.tag + '</span><span class="edu-card__icon">' + ic(e.icon) + '</span><h3>' + e.title + '</h3></header>' +
-            '<p class="edu-card__lead">' + e.lead + '</p>' + pic +
+            '<p class="edu-card__lead">' + e.lead + '</p>' +
             '<ul class="edu-card__list">' + e.points.map(function (p) { return '<li>' + ic('check') + '<span>' + p + '</span></li>'; }).join('') + '</ul>' +
-            '</article>';
+            '</div></article>';
         }).join('') + '</div>' +
       '</section>' +
 
@@ -349,11 +370,10 @@
   }
 
   function heroCard() {
-    return '<div class="phone" aria-hidden="true"><div class="phone__top"><img src="assets/img/logo.svg" alt="" width="44" height="44"><div><strong>Cek Kaki 3 Langkah</strong><small>± 3 menit</small></div></div>' +
+    return '<div class="phone" aria-hidden="true"><div class="phone__top"><img src="assets/img/logo.svg" alt="" width="44" height="44"><div><strong>Cek Kaki 2 Langkah</strong><small>± 3 menit</small></div></div>' +
       '<ol class="phone__steps">' +
-        '<li><span>1</span><div><strong>Tanda bahaya & luka</strong><small>Nanah, bengkak, kulit hitam, luka</small></div></li>' +
-        '<li><span>2</span><div><strong>Kondisi kaki</strong><small>Mati rasa, kapalan, lepuh, tes sentuhan</small></div></li>' +
-        '<li><span>3</span><div><strong>Foto kaki (opsional)</strong><small>Komputer menandai area mirip luka</small></div></li>' +
+        '<li><span>1</span><div><strong>Foto kaki (opsional)</strong><small>Komputer menandai area mirip luka</small></div></li>' +
+        '<li><span>2</span><div><strong>Ceklis singkat</strong><small>Tanda bahaya, luka, mati rasa, kapalan</small></div></li>' +
       '</ol><div class="phone__levels"><span class="lv lv--darurat">Merah</span><span class="lv lv--tinggi">Oranye</span><span class="lv lv--sedang">Kuning</span><span class="lv lv--rendah">Hijau</span></div></div>';
   }
 
@@ -373,26 +393,31 @@
   }
   var cek = newCek();
 
-  var STEP_NAMES = ['Tanda bahaya', 'Kondisi kaki', 'Foto (opsional)'];
+  /* Alur Cek Kaki: 1) foto kaki (opsional) -> 2) ceklis 1 halaman
+   * (Blok 1: tanda darurat & luka; Blok 2: riwayat & faktor risiko) -> hasil gabungan. */
+  var STEP_NAMES = ['Foto kaki (opsional)', 'Ceklis singkat'];
   function stepper(cur) {
-    return '<div class="stepper" aria-label="Langkah ' + cur + ' dari 3">' +
-      '<div class="stepper__bar"><span style="width:' + Math.round(cur / 3 * 100) + '%"></span></div>' +
-      '<ol class="stepper__steps">' + STEP_NAMES.map(function (n, i) {
+    var n = STEP_NAMES.length;
+    return '<div class="stepper stepper--' + n + '" aria-label="Langkah ' + cur + ' dari ' + n + '">' +
+      '<div class="stepper__bar"><span style="width:' + Math.round(cur / n * 100) + '%"></span></div>' +
+      '<ol class="stepper__steps">' + STEP_NAMES.map(function (nm, i) {
         var st = i + 1 < cur ? 'is-done' : (i + 1 === cur ? 'is-current' : '');
-        return '<li class="' + st + '"' + (i + 1 === cur ? ' aria-current="step"' : '') + '><span>' + (i + 1 < cur ? ic('check') : (i + 1)) + '</span>' + n + '</li>';
+        return '<li class="' + st + '"' + (i + 1 === cur ? ' aria-current="step"' : '') + '><span>' + (i + 1 < cur ? ic('check') : (i + 1)) + '</span>' + nm + '</li>';
       }).join('') + '</ol></div>';
   }
 
   function renderCek(r) {
     if (r && r.sub === 'hasil' && cek.result) return renderCekResult();
     if (cek.step === 'hasil' && cek.result) return renderCekResult();
-    var body = cek.step === 2 ? cekStep2() : cek.step === 3 ? cekStep3() : cekStep1();
+    var body = cek.step === 2 ? cekChecklist() : cekPhotoStep();
     app.innerHTML = pageHead({
       badge: ic('foot') + ' Cek Kaki • ± 3 menit',
       title: 'Cek Kaki',
-      sub: 'Jawab dengan jujur. Jika ada tanda bahaya, hasil langsung keluar agar Anda bisa segera bertindak.'
-    }) + '<div class="container section narrow">' + stepper(cek.step) + body + '</div>';
-    if (cek.step === 3 && photoState.status === 'done' && photoState.result) mountPhotoCanvas();
+      sub: 'Mulai dengan foto kaki (boleh dilewati), lalu isi ceklis singkat. Warna hasil mengikuti tingkat kehati-hatian tertinggi dari jawaban dan foto.'
+    }) + '<div class="container section narrow">' + stepper(cek.step === 2 ? 2 : 1) + body + '</div>';
+    if (cek.step !== 2 && photoState.status === 'done' && photoState.result) mountPhotoCanvas();
+    // muat model sejak halaman foto dibuka, supaya saat foto dipilih analisis bisa langsung jalan
+    if (cek.step === 1 && photoState.status !== 'done' && window.CekUlkus) setTimeout(function () { window.CekUlkus.loadModel().catch(function () { /* dicoba lagi saat analisis */ }); }, 300);
   }
 
   function yesNo(q, num, extraCls) {
@@ -405,21 +430,108 @@
       '<p class="q__error">' + ic('alert-circle') + ' Mohon pilih Ya atau Tidak.</p></fieldset>';
   }
 
-  function cekStep1() {
+  /* Pertanyaan cabang hanya tampil (dan wajib) bila induknya dijawab "Ya" */
+  function followShown(q) {
+    var a = cek.answers;
+    if (q === D.feverQuestion) return q.showIf.some(function (id) { return a[id] === 'ya'; });
+    var parent = D.dangerQuestions.filter(function (p) { return p.follow === q; })[0];
+    return parent ? a[parent.id] === 'ya' : true;
+  }
+  /* Semua pertanyaan Blok 1 yang sedang berlaku, termasuk cabang yang tampil */
+  function activeBlock1() {
+    var a = cek.answers, list = [];
+    D.dangerQuestions.forEach(function (q) {
+      list.push(q);
+      if (q.follow && a[q.id] === 'ya') list.push(q.follow);
+    });
+    if (followShown(D.feverQuestion)) list.push(D.feverQuestion);
+    list.push(D.woundQuestion);
+    return list;
+  }
+  /* Tanda bahaya yang membuat hasil MERAH */
+  function emergencySigns() {
+    var a = cek.answers, out = [];
+    D.dangerQuestions.forEach(function (q) {
+      if (q.merah && a[q.id] === 'ya') out.push(stripTags(q.q).replace(/\?$/, ''));
+      if (q.follow && a[q.id] === 'ya' && q.follow.merahIf.indexOf(a[q.follow.id]) > -1)
+        out.push(a[q.follow.id] === 'ragu' ? 'Bengkak-merah-panas, tidak yakin apakah kemerahannya meluas' : 'Kemerahan di kaki makin meluas / lebih dari ±2 cm');
+    });
+    var f = D.feverQuestion;
+    if (followShown(f) && f.merahIf.indexOf(a[f.id]) > -1) out.push('Tanda infeksi di kaki disertai demam / menggigil / lemas');
+    return out;
+  }
+  function anyDanger() { return emergencySigns().length > 0; }
+  /* Tanda infeksi lokal (minimal ORANYE) */
+  function infectionSigns() {
+    var a = cek.answers, out = [];
+    if (a.nanah === 'ya') out.push('Ada nanah, cairan keruh, atau bau busuk');
+    if (a.merahPanas === 'ya') out.push('Kaki bengkak, merah, dan terasa panas');
+    return out;
+  }
+  /* Pertanyaan demam ditanyakan sekali, tepat di bawah induk pertama yang dijawab "Ya" (2a atau 3b) */
+  function feverAt() {
+    var a = cek.answers;
+    return D.feverQuestion.showIf.filter(function (id) { return a[id] === 'ya'; })[0] || '';
+  }
+  function followQ(q, num, at) {
+    var miss = cek.missing.indexOf(q.id) > -1, a = cek.answers;
+    var shown = at ? feverAt() === at : followShown(q);
+    return '<fieldset class="q q--follow' + (miss ? ' is-missing' : '') + '" id="q-' + q.id + (at ? '-' + at : '') + '" data-q="' + q.id + '"' + (at ? ' data-at="' + at + '"' : '') + (shown ? '' : ' hidden') + '>' +
+      '<legend><span class="q__num">' + num + '</span><span>' + esc(q.q) + '</span></legend>' +
+      '<div class="options' + (q.options.length === 2 ? ' options--2' : ' options--3') + '">' + q.options.map(function (o) { return radio(q.id, o[0], o[1], a[q.id] === o[0]); }).join('') + '</div>' +
+      '<p class="q__error">' + ic('alert-circle') + ' Mohon pilih salah satu jawaban.</p></fieldset>';
+  }
+  /* Saat jawaban induk berubah: tampilkan/sembunyikan cabang; jawaban cabang yang disembunyikan dihapus */
+  function syncFollowups(scopeEl) {
+    var a = cek.answers;
+    D.dangerQuestions.forEach(function (q) {
+      if (!q.follow) return;
+      var el = document.getElementById('q-' + q.follow.id), on = a[q.id] === 'ya';
+      if (el) el.hidden = !on;
+      if (!on && a[q.follow.id]) { delete a[q.follow.id]; Array.prototype.forEach.call(scopeEl.querySelectorAll('input[name="' + q.follow.id + '"]'), function (i) { i.checked = false; }); }
+    });
+    var f = D.feverQuestion, at = feverAt();
+    Array.prototype.forEach.call(scopeEl.querySelectorAll('[data-q="' + f.id + '"]'), function (el) {
+      var on = el.getAttribute('data-at') === at;
+      el.hidden = !on;
+      // jawaban demam ikut pindah ke salinan yang sedang tampil
+      Array.prototype.forEach.call(el.querySelectorAll('input'), function (i) { i.checked = on && a[f.id] === i.value; });
+    });
+    if (!at && a[f.id]) delete a[f.id];
+  }
+  function dangerNow() {
+    return '<div class="alert alert--error danger-now" id="danger-now" role="alert"' + (anyDanger() ? '' : ' hidden') + '>' + ic('alert-triangle') +
+      '<div><strong>Ada tanda bahaya — segera ke IGD atau telepon 119.</strong> ' +
+      'Anda bisa langsung melihat hasil; pertanyaan lain boleh dilewati. ' +
+      (photoState.status === 'done' ? 'Foto Anda ikut dilampirkan untuk dokter.' : 'Foto kaki tetap bisa ditambahkan di halaman hasil sebagai dokumentasi untuk dokter.') +
+      '<div class="danger-now__btns"><a class="btn btn-danger" href="tel:119" data-track="call119">' + ic('phone') + ' Telepon 119</a>' +
+      '<button type="button" class="btn btn-outline" data-action="cek-next">Lihat hasil sekarang ' + ic('arrow-right') + '</button></div></div></div>';
+  }
+
+  function cekChecklist() {
     var role = getRole();
-    return '<div class="card form-card">' +
-      '<div class="role-inline" role="group" aria-label="Kaki siapa yang diperiksa"><span>Yang diperiksa:</span>' +
+    var ph = photoState.status === 'done' && photoState.result ? photoVerdict(photoState.result) : '';
+    return '<div class="role-inline" role="group" aria-label="Kaki siapa yang diperiksa"><span>Yang diperiksa:</span>' +
         D.roles.map(function (r) {
           return '<button type="button" class="pill pill--sm' + (r.id === role ? ' is-active' : '') + '" data-action="set-role" data-role="' + r.id + '" aria-pressed="' + (r.id === role) + '">' + ic(r.icon) + ' ' + esc(r.label) + '</button>';
         }).join('') + '</div>' +
-      '<h2 class="h3">' + ic('alert-triangle') + ' Langkah 1: Tanda bahaya & luka</h2>' +
+      (ph ? '<p class="photo-chip">' + ic('camera') + '<span>Foto sudah dianalisis: <strong>' + esc(SEV[ph].label.replace('Foto: ', '')) + '</strong>. Hasilnya digabung dengan jawaban di bawah.</span></p>' : '') +
+      '<div class="card form-card">' +
+      '<h2 class="h3">' + ic('alert-triangle') + ' Blok 1: Tanda darurat & luka terlihat</h2>' +
       '<p class="muted">Lihat kedua kaki di tempat terang — telapak, tumit, sela jari, dan punggung kaki.</p>' +
       '<form data-scope="cek1" novalidate onsubmit="return false">' +
-        D.dangerQuestions.map(function (q, i) { return yesNo(q, i + 1, 'q--danger'); }).join('') +
+        D.dangerQuestions.map(function (q, i) {
+          var n = i + 1, sub = 'a', h = yesNo(q, n, 'q--danger');
+          if (q.follow) { h += followQ(q.follow, n + sub); sub = 'b'; }
+          if (D.feverQuestion.showIf.indexOf(q.id) > -1) h += followQ(D.feverQuestion, n + sub, q.id);
+          return h;
+        }).join('') +
+        dangerNow() +
         yesNo(D.woundQuestion, D.dangerQuestions.length + 1, 'q--wound') +
       '</form></div>' +
-      '<div class="wizard-nav"><a class="btn btn-ghost" href="#/">' + ic('arrow-left') + ' Beranda</a>' +
-      '<button type="button" class="btn btn-primary" data-action="cek-next">Lanjut ' + ic('arrow-right') + '</button></div>';
+      cekBlock2() +
+      '<div class="wizard-nav"><button type="button" class="btn btn-ghost" data-action="cek-back">' + ic('arrow-left') + ' Kembali ke foto</button>' +
+      '<button type="button" class="btn btn-primary" data-action="cek-next">Lihat hasil ' + ic('arrow-right') + '</button></div>';
   }
 
   function ipttStatus() {
@@ -429,10 +541,10 @@
       (n >= 2 ? 'ada tanda gangguan rasa (mati rasa).' : 'rasa sentuhan dalam batas normal.') + '</span></div>';
   }
 
-  function cekStep2() {
+  function cekBlock2() {
     var a = cek.answers;
     return '<div class="card form-card">' +
-      '<h2 class="h3">' + ic('foot') + ' Langkah 2: Kondisi kaki</h2>' +
+      '<h2 class="h3">' + ic('foot') + ' Blok 2: Riwayat & faktor risiko</h2>' +
       '<form data-scope="cek2" novalidate onsubmit="return false">' +
         D.riskQuestions.map(function (q, i) {
           var miss = cek.missing.indexOf(q.id) > -1;
@@ -441,18 +553,29 @@
             '<p class="q__error">' + ic('alert-circle') + ' Mohon pilih salah satu jawaban.</p></fieldset>';
         }).join('') +
         '<fieldset class="q" id="q-skin"><legend><span class="q__num">3</span><span>Apakah Anda melihat salah satu kondisi berikut? Centang semua yang ada.</span></legend>' +
-          '<div class="skin-grid' + (cek.skinError ? ' is-missing' : '') + '">' + D.skinItems.map(function (v) {
+          '<div class="skin-wrap' + (cek.skinError ? ' is-missing' : '') + '">' +
+          '<div class="skin-grid">' + D.skinItems.filter(function (v) { return v.id !== 'normal'; }).map(function (v) {
             var on = cek.skin.indexOf(v.id) > -1;
             var p = v.photo && D.photos[v.photo];
-            return '<label class="scard' + (v.id === 'normal' ? ' scard--normal' : '') + (on ? ' is-checked' : '') + '">' +
+            var src = v.img || (p && p.src), pos = v.img ? v.pos : (p && p.pos);
+            return '<label class="scard' + (on ? ' is-checked' : '') + '">' +
               '<input type="checkbox" name="skin" value="' + v.id + '"' + (on ? ' checked' : '') + '>' +
-              (p ? '<span class="scard__img"><img src="' + esc(p.src) + '" alt="' + esc(p.alt) + '" loading="lazy"' + (p.pos ? ' style="object-position:' + esc(p.pos) + '"' : '') + '></span>'
-                 : v.id === 'normal' ? '<span class="scard__img scard__img--ok">' + ic('check-circle') + '</span>' : '<span class="scard__img scard__img--none">' + ic('eye') + '</span>') +
+              (src ? '<span class="scard__img"><img src="' + esc(src) + '" alt="Contoh ' + esc(v.title.toLowerCase()) + '" loading="lazy"' + (pos ? ' style="object-position:' + esc(pos) + '"' : '') + '></span>'
+                 : '<span class="scard__img scard__img--none">' + ic('eye') + '</span>') +
+              '<span class="scard__text"><strong>' + esc(v.title) + '</strong><small>' + esc(v.desc) + '</small></span>' +
+              '<span class="scard__check" aria-hidden="true">' + ic('check') + '</span></label>';
+          }).join('') + '</div>' +
+          D.skinItems.filter(function (v) { return v.id === 'normal'; }).map(function (v) {
+            var on = cek.skin.indexOf(v.id) > -1;
+            return '<p class="skin-or"><span>atau</span></p>' +
+              '<label class="scard scard--normal' + (on ? ' is-checked' : '') + '">' +
+              '<input type="checkbox" name="skin" value="' + v.id + '"' + (on ? ' checked' : '') + '>' +
+              '<span class="scard__ok" aria-hidden="true">' + ic('check-circle') + '</span>' +
               '<span class="scard__text"><strong>' + esc(v.title) + '</strong><small>' + esc(v.desc) + '</small></span>' +
               '<span class="scard__check" aria-hidden="true">' + ic('check') + '</span></label>';
           }).join('') + '</div>' +
           '<p class="q__error q__error--block"' + (cek.skinError ? '' : ' hidden') + ' id="skin-error">' + ic('alert-circle') + ' Centang minimal satu (pilih "Tidak ada semua di atas" bila kulit tampak baik).</p>' +
-          '<p class="small muted">Foto contoh: Wikimedia Commons (lisensi terbuka) — rincian kredit di <a href="#/perawatan/tanda" class="link-inline">Perawatan › Tanda Bahaya</a>.</p>' +
+          '<p class="small muted">Foto hanya contoh; kondisi tiap orang bisa terlihat berbeda.</p>' +
         '</fieldset>' +
       '</form>' +
       '<details class="iptt-box"' + (cek.ipttDone ? ' open' : '') + '><summary>' + ic('hand') + '<span><strong>Tes sentuhan 1 menit (opsional)</strong><small>Butuh bantuan 1 orang. Menilai apakah ujung jari kaki mati rasa.</small></span>' + ic('chevron-down', 'iptt-box__chev') + '</summary>' +
@@ -465,9 +588,7 @@
           }).join('') + '</div>' + ipttStatus() +
           '<label class="check check--inline' + (cek.ipttDone ? ' is-checked' : '') + '"><input type="checkbox" data-iptt-done' + (cek.ipttDone ? ' checked' : '') + '><span class="check__box" aria-hidden="true">' + ic('check') + '</span><span>Tes sudah dilakukan — pakai hasil ini</span></label>' +
         '</div></div></div></details>' +
-      '</div>' +
-      '<div class="wizard-nav"><button type="button" class="btn btn-ghost" data-action="cek-back">' + ic('arrow-left') + ' Kembali</button>' +
-      '<button type="button" class="btn btn-primary" data-action="cek-next">Lanjut ' + ic('arrow-right') + '</button></div>';
+      '</div>';
   }
 
   function updateIpttUI() {
@@ -486,74 +607,245 @@
   }
 
   function photoGuide() {
-    return '<ul class="tips-grid">' + D.photoSteps.map(function (s) {
+    return '<figure class="guide-fig"><img src="assets/img/ilustrasi/panduan-foto.jpg" alt="Contoh cara memotret: kaki di atas kain polos, cahaya terang, HP dipegang dua tangan sekitar 30 cm di atas kaki" loading="lazy" width="960" height="639">' +
+      '<figcaption>Contoh: cahaya terang, alas polos, HP dipegang dua tangan ±30 cm dari kaki.</figcaption></figure>' +
+      '<ul class="tips-grid">' + D.photoSteps.map(function (s) {
       return '<li>' + ic(s.icon) + '<span><strong>' + s.title + '</strong> — ' + s.text + '</span></li>';
     }).join('') + '</ul>';
   }
 
-  function cekStep3() {
-    var s = photoState, inner;
-    if (s.status === 'loading') inner = photoLoading();
-    else {
+  function cekPhotoStep() {
+    var s = photoState, inner, done = s.status === 'done' && s.result;
+    if (s.status === 'loading') return photoLoading();
+    if (done) {
+      inner = '<p class="photo-chip">' + ic('info') + '<span>Hasil foto ini belum kesimpulan akhir — akan <strong>digabung dengan jawaban ceklis</strong> di langkah berikutnya.</span></p>' +
+        photoResultHtml(s.result);
+    } else {
       inner = (s.status === 'error' ? '<div class="alert alert--error" role="alert">' + ic('alert-circle') + '<span>' + esc(s.error) + '</span></div>' : '') +
         '<div class="card photo-intro"><div class="photo-intro__visual" aria-hidden="true">' + ic('camera') + '</div>' +
-        '<h2 class="h3">Langkah 3: Foto kaki (opsional)</h2>' +
-        '<p class="muted">Komputer akan menandai area yang mirip luka. Foto <strong>tidak dikirim ke mana pun</strong> — dianalisis langsung di HP ini. Hasil foto hanya pelengkap: <strong>jawaban Anda tetap yang menentukan</strong>.</p>' +
+        '<h2 class="h3">Langkah 1: Foto kaki (opsional)</h2>' +
+        '<p class="muted">Komputer akan menandai area yang mirip luka. Foto <strong>tidak dikirim ke mana pun</strong> — dianalisis langsung di HP ini. Setelah itu Anda mengisi ceklis singkat; warna akhir mengikuti yang <strong>paling berhati-hati</strong> antara jawaban dan foto.</p>' +
         photoInputs() +
-        '<button type="button" class="btn btn-ghost btn-lg" data-action="cek-finish">Lewati foto, lihat hasil ' + ic('arrow-right') + '</button></div>' +
+        '<button type="button" class="btn btn-ghost btn-lg" data-action="cek-skip-photo">Lewati foto, isi ceklis ' + ic('arrow-right') + '</button></div>' +
         '<div class="card"><h2 class="h3">' + ic('sun') + ' Panduan memotret</h2>' + photoGuide() +
-        '<p class="small muted">Sistem memeriksa otomatis apakah foto terlalu gelap, terlalu terang, atau buram. Jika ya, hasilnya “foto kurang jelas” dan Anda diminta memotret ulang.</p></div>';
+        '<p class="small muted">Sistem memeriksa otomatis apakah foto terlalu gelap, terlalu terang, atau buram. Jika ya, hasilnya “foto kurang jelas”, foto tidak dipakai untuk menentukan warna, dan Anda diminta memotret ulang.</p></div>';
     }
-    return inner + '<div class="wizard-nav"><button type="button" class="btn btn-ghost" data-action="cek-back">' + ic('arrow-left') + ' Kembali</button></div>';
+    return inner + '<div class="wizard-nav">' +
+      (done ? '<button type="button" class="btn btn-ghost" data-action="cek-photo-clear">' + ic('trash') + ' Hapus foto</button>' +
+        '<button type="button" class="btn btn-primary" data-action="cek-skip-photo">Lanjut ke ceklis ' + ic('arrow-right') + '</button>'
+        : '<a class="btn btn-ghost" href="#/">' + ic('arrow-left') + ' Beranda</a>') + '</div>';
   }
 
   /* ---------- Logika triase ---------- */
+  /* Dua sumbu yang tidak saling menimpa:
+   *  Sumbu A (kuesioner) = risiko dasar & gejala -> hijau/kuning/oranye/merah.
+   *  Sumbu B (foto AI)   = temuan visual saat ini -> aman/ragu/luka (atau tidak ada / kurang jelas).
+   *  Warna akhir = sel matriks D.evalMatrix, tidak pernah lebih rendah dari Sumbu A. */
+  var LV_RANK = { hijau: 0, kuning: 1, oranye: 2, merah: 3 };
+  var LV_NAME = { hijau: 'HIJAU', kuning: 'KUNING', oranye: 'ORANYE', merah: 'MERAH' };
+  var COL_INFO = {
+    none: { label: 'Tidak ada foto', tone: '' },
+    kurang_jelas: { label: 'Foto kurang jelas', tone: '' },
+    aman: { label: 'Tampak aman', tone: 'rendah' },
+    ragu: { label: 'Meragukan', tone: 'sedang' },
+    luka: { label: 'Terindikasi luka', tone: 'tinggi' }
+  };
+  function photoCol(ph) {
+    if (!ph) return 'none';
+    if (ph.verdict === 'kurang_jelas') return 'kurang_jelas';
+    if (ph.verdict === 'ragu') return 'ragu';
+    if (ph.verdict === 'normal') return 'aman';
+    return 'luka';                                   // biasa / parah
+  }
+
+  /* ---------- Kalimat & langkah hasil disusun dari jawaban + foto ---------- */
+  var SKIN_SHORT = { kalus: 'kapalan tebal', retak: 'kulit kering/pecah-pecah', lepuh: 'lepuh', merah: 'kemerahan menetap', bentuk: 'bentuk kaki berubah' };
+  var SKIN_TIP = {
+    kalus: '<strong>Kapalan:</strong> jangan dipotong atau disilet sendiri — minta tenaga kesehatan menipiskannya.',
+    retak: '<strong>Kulit pecah:</strong> oleskan pelembap di telapak dan tumit setiap hari (jangan di sela jari).',
+    lepuh: '<strong>Lepuh:</strong> jangan dipecahkan; tutup kasa kering dan ganti alas kaki yang menggesek.',
+    merah: '<strong>Kemerahan menetap:</strong> ganti alas kaki yang sempit atau menekan.',
+    bentuk: '<strong>Bentuk kaki berubah:</strong> minta saran alas kaki khusus agar tidak ada titik tekan.'
+  };
+  function joinId(list) {
+    if (list.length <= 1) return list.join('');
+    return list.slice(0, -1).join(', ') + ' dan ' + list[list.length - 1];
+  }
+  function riskFactors(a, lops, skin) {
+    var f = [];
+    if (a.riwayat === 'ya') f.push('pernah luka kaki/amputasi');
+    if (a.kebas === 'sering') f.push('sering kesemutan/baal');
+    if (lops) f.push('tes sentuhan menunjukkan mati rasa');
+    skin.forEach(function (id) { if (SKIN_SHORT[id]) f.push(SKIN_SHORT[id]); });
+    return f;
+  }
+  function composeAdvice(c) {
+    var a = c.a, lead, todo, acts = [];
+    var meluas = a.merahPanas === 'ya' && (a.meluas === 'ya' || a.meluas === 'ragu');
+    var demam = (a.nanah === 'ya' || a.merahPanas === 'ya') && a.demam === 'ya';
+    var hitam = a.hitam === 'ya';
+    var infek = []; if (a.nanah === 'ya') infek.push('nanah/bau'); if (a.merahPanas === 'ya') infek.push('bengkak-merah-panas');
+    var photoDriven = !c.luka && (c.colEff === 'luka' || c.colEff === 'ragu');
+    var rf = riskFactors(a, c.lops, c.skin);
+
+    /* 1. kalimat utama */
+    if (c.level === 'merah') {
+      var sg = [];
+      if (hitam) sg.push('kulit/jari kaki menghitam');
+      if (meluas) sg.push(a.meluas === 'ragu' ? 'kemerahan yang mungkin meluas' : 'kemerahan yang makin meluas');
+      if (demam) sg.push('tanda infeksi disertai demam');
+      if (sg.length > 1) lead = 'Ada beberapa tanda bahaya: ' + joinId(sg) + '.';
+      else if (hitam) lead = 'Ada kulit atau jari kaki yang menghitam/kebiruan — tanda jaringan mulai mati.';
+      else if (meluas) lead = a.meluas === 'ragu' ? 'Kaki bengkak-merah-panas dan belum pasti apakah kemerahannya meluas — anggap sebagai infeksi yang menjalar.' : 'Kemerahan di kaki makin meluas — tanda infeksi sedang menjalar.';
+      else lead = 'Ada tanda infeksi di kaki disertai demam — infeksi bisa sudah menyebar ke tubuh.';
+      todo = 'Segera ke IGD rumah sakit SEKARANG.';
+    } else if (c.level === 'oranye') {
+      if (c.luka && infek.length) lead = 'Ada luka terbuka dengan tanda infeksi (' + joinId(infek) + '), tanpa demam.';
+      else if (c.luka) lead = c.col === 'luka' ? 'Ada luka terbuka di kaki, dan foto juga menunjukkan area yang mirip luka.' : 'Ada luka terbuka di kaki.';
+      else if (infek.length) lead = 'Ada tanda infeksi di kaki (' + joinId(infek) + '), tanpa demam' + (a.merahPanas === 'ya' ? ' dan tanpa kemerahan meluas' : '') + '.';
+      else if (c.colEff === 'luka') lead = 'Foto menunjukkan area yang menyerupai luka, walau Anda tidak melaporkan luka' + (rf.length ? ', dan kaki Anda berisiko (' + joinId(rf) + ')' : '') + '.';
+      else lead = 'Foto memperlihatkan area yang perlu dipastikan, dan kaki Anda berisiko (' + joinId(rf) + ').';
+      todo = c.base === 'kuning' && c.colEff === 'ragu' ? 'Periksakan ke Puskesmas dalam 1–3 hari, dan foto ulang.' : 'Periksakan ke Puskesmas atau rumah sakit hari ini, paling lambat dalam 24 jam.';
+    } else if (c.level === 'kuning') {
+      if (photoDriven) { lead = 'Jawaban Anda tidak menunjukkan risiko, tetapi foto memperlihatkan area yang perlu dipastikan.'; todo = 'Periksa langsung atau foto ulang; jika ragu, tunjukkan ke Puskesmas dalam 1 minggu.'; }
+      else { lead = 'Kaki Anda berisiko terluka karena ' + joinId(rf) + (c.col === 'aman' ? ', walau foto saat ini tampak baik' : '') + '.'; todo = 'Periksakan ke Puskesmas dalam 1 minggu.'; }
+    } else {
+      lead = 'Tidak ditemukan luka maupun faktor risiko utama' + (c.col === 'aman' ? ', dan foto kaki tampak aman.' : '.');
+      todo = 'Pertahankan perawatan kaki harian!';
+    }
+
+    /* 2. langkah — hanya yang sesuai dengan temuan */
+    if (c.level === 'merah') {
+      acts.push('Telepon <strong>119</strong> atau minta keluarga mengantar ke <strong>IGD rumah sakit terdekat sekarang juga</strong>. Jangan menunggu besok.');
+      acts.push('Jangan menapak / berjalan dengan kaki yang sakit.');
+      if (hitam) acts.push('Jangan memijat, menggosok, atau mengompres panas bagian yang menghitam.');
+      if (c.luka || a.nanah === 'ya') acts.push('Tutup luka dengan kasa steril kering selama perjalanan (lihat panduan di bawah).');
+      if (demam) acts.push('Jika sempat, ukur suhu badan dan sampaikan kepada dokter.');
+      acts.push('Bawa obat-obatan yang sedang diminum dan hasil cek gula darah terakhir.');
+      if (c.col === 'luka' || c.col === 'ragu' || c.col === 'aman') acts.push('Tunjukkan foto kaki di HP ini kepada dokter.');
+    } else if (c.level === 'oranye') {
+      acts.push(c.base === 'kuning' && c.colEff === 'ragu'
+        ? 'Periksakan kaki ke Puskesmas/dokter dalam <strong>1–3 hari</strong>. Tunjukkan foto dan ringkasan hasil ini.'
+        : 'Datang ke Puskesmas, klinik, atau rumah sakit <strong>hari ini atau paling lambat besok</strong>.');
+      if (photoDriven) acts.push('Hari ini, periksa langsung bagian kaki yang ditandai di foto, di tempat terang.');
+      if (photoDriven && c.colEff === 'ragu') acts.push('Foto ulang lebih dekat (±20–30 cm) dengan cahaya terang.');
+      if (photoDriven && c.colEff === 'luka' && c.base === 'hijau') acts.push('Waspadai: pada kaki diabetes, rasa nyeri bisa berkurang sehingga luka tidak terasa.');
+      if (c.luka) acts.push('Tutup luka sesuai panduan pertolongan pertama di bawah, dan jangan menapak pada bagian yang luka.');
+      if (a.nanah === 'ya') acts.push('Jangan memencet nanah atau mengoleskan salep/ramuan sendiri.');
+      if (a.merahPanas === 'ya') acts.push('Tandai batas kemerahan dengan pulpen. Jika kemerahan melebar melewati tanda, langsung ke IGD.');
+      if (a.kebas === 'sering' || c.lops) acts.push('Selalu pakai alas kaki yang empuk, juga di dalam rumah.');
+      acts.push('<strong>Langsung ke IGD</strong> bila muncul demam/menggigil, kemerahan makin meluas, atau kulit menghitam.');
+    } else if (c.level === 'kuning') {
+      if (photoDriven) {
+        acts.push('Periksa langsung bagian kaki yang ditandai di foto, di tempat terang.');
+        acts.push('Foto ulang lebih dekat (±20–30 cm), atau tunjukkan ke petugas Puskesmas dalam 1 minggu.');
+        acts.push('Jika ternyata ada luka terbuka, ulangi cek dan jawab "Ya" pada pertanyaan luka.');
+      } else {
+        acts.push('Periksakan kaki ke Puskesmas/dokter dalam <strong>1 minggu</strong>.');
+        if (a.kebas === 'sering' || c.lops) acts.push('Minta pemeriksaan saraf (monofilamen), dan selalu pakai alas kaki yang empuk — juga di dalam rumah.');
+        if (a.riwayat === 'ya') acts.push('Kaki yang pernah luka/diamputasi perlu kontrol rutin, sekitar tiap 1–3 bulan.');
+        c.skin.forEach(function (id) { if (SKIN_TIP[id]) acts.push(SKIN_TIP[id]); });
+      }
+      acts.push('Periksa kaki <strong>setiap hari</strong>: telapak, tumit, dan sela jari (pakai cermin atau minta bantuan keluarga).');
+    } else {
+      acts.push('Tetap periksa kaki <strong>setiap hari</strong> sebelum tidur.');
+      acts.push('Periksakan kaki ke Puskesmas minimal <strong>1 kali setahun</strong>.');
+      acts.push('Jaga gula darah tetap terkontrol dan selalu pakai alas kaki yang nyaman.');
+    }
+    return { title: lead + ' ' + todo, actions: acts };
+  }
+
   function computeCek() {
     var a = cek.answers, reasons = [], notes = [];
-    var danger = D.dangerQuestions.filter(function (q) { return a[q.id] === 'ya'; });
+    var danger = emergencySigns(), infeksi = infectionSigns();
     var luka = a.luka === 'ya';
     var lops = cek.ipttDone && cek.iptt.filter(Boolean).length >= 2;
     var skin = cek.skin.filter(function (x) { return x !== 'normal'; });
     var ph = photoState.status === 'done' && photoState.result ? photoSummary(photoState.result) : null;
 
-    danger.forEach(function (q) { reasons.push(stripTags(q.q).replace(/\?$/, '') + ' — Ya'); });
+    danger.forEach(function (x) { reasons.push(x); });
+    if (!danger.length) infeksi.forEach(function (x) { reasons.push(x + ' (tanpa demam' + (a.merahPanas === 'ya' ? ' dan tanpa kemerahan meluas' : '') + ')'); });
     if (luka) reasons.push('Ada luka terbuka di kaki');
     if (a.kebas === 'sering') reasons.push('Sering kesemutan / baal / rasa terbakar di kaki');
     if (lops) reasons.push(cek.iptt.filter(Boolean).length + ' dari 6 titik tes sentuhan tidak terasa');
     if (a.riwayat === 'ya') reasons.push('Pernah luka kaki diabetes atau amputasi');
     skin.forEach(function (id) { D.skinItems.forEach(function (v) { if (v.id === id) reasons.push('Ditemukan: ' + v.title.toLowerCase()); }); });
 
-    var level;
-    if (danger.length) level = 'merah';
-    else if (luka) level = 'oranye';
-    else if (a.kebas === 'sering' || lops || a.riwayat === 'ya' || skin.length) level = 'kuning';
-    else level = 'hijau';
+    /* Sumbu A */
+    var base;
+    if (danger.length) base = 'merah';
+    else if (luka || infeksi.length) base = 'oranye';
+    else if (a.kebas === 'sering' || lops || a.riwayat === 'ya' || skin.length) base = 'kuning';
+    else base = 'hijau';
+    if (base === 'hijau') reasons.push('Jawaban ceklis: tidak ada tanda bahaya, luka, maupun faktor risiko utama');
 
-    /* Foto hanya pelengkap: jawaban gejala selalu menang, dan foto tidak pernah menurunkan level.
-     * Bila foto jelas menunjukkan luka tetapi jawaban "tidak ada luka" belum dipastikan,
-     * hasil ditahan sementara di ORANYE sampai pengguna memeriksa langsung kakinya. */
-    var conflict = false, held = false;
-    if (ph && ph.isUlcer && !luka && level !== 'merah' && cek.photoDecision !== 'tidak') {
-      conflict = true;
-      if (ph.verdict !== 'kurang_jelas' && level !== 'oranye') {
-        held = true; level = 'oranye';
-        reasons.push('Foto menunjukkan kemungkinan luka yang belum Anda pastikan — hasil sementara ditahan di ORANYE');
-      }
+    /* Sumbu B. Bila pengguna sudah memeriksa langsung dan tidak menemukan luka,
+     * temuan "luka" diturunkan menjadi "meragukan" — tidak pernah menjadi "aman". */
+    var col = photoCol(ph), colEff = col;
+    var checked = !luka && cek.photoDecision === 'tidak';
+    if (col === 'luka' && checked) colEff = 'ragu';
+    if (col !== 'none' && col !== 'kurang_jelas') reasons.push('Analisis foto (AI): ' + COL_INFO[col].label.toLowerCase() + (colEff !== col ? ' — sudah Anda periksa, tidak ditemukan luka' : ''));
+
+    var cell = (D.evalMatrix[base] || {})[colEff] || null;
+    // ORANYE karena infeksi lokal tanpa luka yang dilaporkan: teks sel "laporan luka" tidak cocok
+    if (base === 'oranye' && !luka) cell = { level: 'oranye', title: D.infectionTriage.title, pre: D.infectionTriage.pre };
+    var level = cell && LV_RANK[cell.level] > LV_RANK[base] ? cell.level : base;
+    var t = D.triage[level];
+    var adv = composeAdvice({ a: a, level: level, base: base, col: col, colEff: colEff, luka: luka, lops: lops, skin: skin });
+
+    /* Rincian per sumber untuk "Dasar hasil ini" */
+    var qReasons = reasons.filter(function (x) { return !/^Analisis foto|^Jawaban ceklis/.test(x); });
+    if (!qReasons.length) qReasons = ['Tidak ada tanda bahaya, luka, maupun faktor risiko utama'];
+    var aiLines = [];
+    if (col === 'none') aiLines.push('Tidak ada foto yang dianalisis.');
+    else if (col === 'kurang_jelas') {
+      aiLines.push('Foto kurang jelas' + (ph.issues.length ? ' (' + ph.issues.join(', ') + ')' : '') + ' — tidak dipakai untuk menentukan warna.');
+      if (ph.isUlcer) aiLines.push('Komputer tetap melihat area yang mirip luka — periksa langsung kaki Anda.');
+    } else {
+      if (col === 'aman') aiLines.push('Tidak terlihat area yang mirip luka.');
+      else if (col === 'ragu') aiLines.push('Ada area yang belum bisa dipastikan luka atau bukan.');
+      else aiLines.push((ph.lesions ? ph.lesions + ' area' : 'Area') + ' mirip luka, luas ±' + pct(ph.areaFrac) + ' permukaan kaki di foto' + (ph.verdict === 'parah' ? ' — tampak luas/berat' : '') + '.');
+      if (!noConf(ph.verdict)) aiLines.push('Keyakinan komputer: ' + pctConf(ph.confidence) + ' (' + confWord(ph.confidence) + ').');
+      if (colEff !== col) aiLines.push('Sudah Anda periksa langsung dan tidak ditemukan luka — dianggap "meragukan".');
     }
 
-    if (level === 'hijau') reasons.push('Tidak ada tanda bahaya, luka, maupun faktor risiko utama yang dilaporkan');
+    /* Catatan silang bila kedua sumbu berbeda */
+    if (LV_RANK[level] > LV_RANK[base]) {
+      notes.push('Catatan silang: jawaban ceklis Anda menunjukkan ' + LV_NAME[base] + ', tetapi foto ' +
+        (colEff === 'luka' ? 'menunjukkan area yang menyerupai luka' : 'memperlihatkan area yang meragukan') +
+        '. Warna dinaikkan ke ' + LV_NAME[level] + ' sampai dipastikan oleh tenaga kesehatan.');
+    }
+    if (col === 'aman' && base !== 'hijau') {
+      notes.push('Catatan silang: foto tidak menemukan luka, tetapi ' +
+        (base === 'kuning' ? 'riwayat/gejala Anda tetap membuat kaki berisiko' : base === 'oranye' ? 'laporan luka Anda tetap diutamakan' : 'tanda bahaya tetap darurat') +
+        '. Luka kecil, di sela jari, atau di sisi yang tidak terfoto bisa terlewat oleh komputer.');
+    }
+    if (col === 'kurang_jelas') {
+      notes.push('Foto kurang jelas sehingga tidak dipakai untuk menentukan warna — warna mengikuti jawaban ceklis. Silakan foto ulang di tempat terang mengikuti panduan memotret.' +
+        (ph.isUlcer ? ' Komputer tetap melihat area yang mirip luka, jadi periksa langsung kaki Anda.' : ''));
+    }
+    if (checked && col === 'luka') notes.push('Anda sudah memeriksa langsung dan tidak menemukan luka. Temuan foto dianggap “meragukan”, bukan “aman”, karena komputer tetap melihat sesuatu — minta petugas kesehatan memastikannya.');
+    if (checked && col === 'ragu') notes.push('Anda sudah memeriksa langsung dan tidak menemukan luka. Area pada foto tetap perlu dipastikan petugas kesehatan, jadi warna belum diturunkan.');
+    if (col === 'none' && base !== 'merah') notes.push('Hasil ini hanya berdasarkan jawaban ceklis. Menambahkan foto kaki bisa membantu menemukan luka yang belum disadari.');
     if (a.kebas === 'kadang' && level !== 'merah') notes.push('Anda kadang merasa kesemutan/baal. Sampaikan kepada tenaga kesehatan saat kontrol.');
     if (!cek.ipttDone && level !== 'merah') notes.push('Tes sentuhan belum dilakukan. Minta bantuan keluarga, atau minta pemeriksaan monofilamen di Puskesmas.');
 
-    if (ph && ph.isUlcer && !luka && cek.photoDecision === 'tidak') notes.push('Foto menandai area mirip luka, tetapi Anda memastikan tidak ada luka. Jawaban Anda yang dipakai — tetap periksa kaki setiap hari.');
-    if (ph && !luka && ph.verdict === 'ragu') notes.push('Foto menunjukkan area yang belum bisa dipastikan. Periksa langsung kaki Anda di tempat terang. Jika ternyata ada luka, ubah jawaban menjadi “ada luka” lalu cek ulang.');
-    if (ph && luka && !ph.isUlcer && ph.verdict === 'normal') notes.push('Foto tidak menemukan luka, tetapi Anda melaporkan ada luka. Jawaban Anda yang dipakai — luka kecil kadang tidak terlihat di foto.');
-
+    var allQ = activeBlock1().concat(D.riskQuestions);
+    var incomplete = allQ.some(function (q) { return !a[q.id]; }) || !cek.skin.length;
     return {
-      level: level, date: new Date().toISOString(), role: getRole(), answers: JSON.parse(JSON.stringify(a)),
+      level: level, base: base, col: col, colEff: colEff, tag: cell && cell.tag || '',
+      title: adv.title, when: cell && cell.when || t.when, actions: adv.actions, qReasons: qReasons, aiLines: aiLines,
+      ask: !luka && base !== 'merah' && (col === 'luka' || col === 'ragu') && cek.photoDecision !== 'tidak',
+      date: new Date().toISOString(), role: getRole(), answers: JSON.parse(JSON.stringify(a)),
       skin: cek.skin.slice(), ipttDone: cek.ipttDone, ipttNumb: cek.iptt.filter(Boolean).length,
-      reasons: reasons, notes: notes, conflict: conflict, held: held, photo: ph, earlyExit: danger.length > 0 && cek.step === 1
+      reasons: reasons, notes: notes, photo: ph, earlyExit: danger.length > 0 && incomplete
     };
+  }
+
+  /* Teks hasil: dari sel matriks bila ada, selain itu teks bawaan warna */
+  function resultView(r) {
+    var t = D.triage[r.level];
+    return Object.assign({}, t, { title: r.title || t.title, when: r.when || t.when, actions: r.actions || t.actions });
   }
 
   function addHistory(res) {
@@ -575,17 +867,62 @@
     window.scrollTo(0, 0);
   }
 
+  /* Hitung ulang hasil yang sudah ada (konfirmasi foto / foto ditambahkan dari halaman hasil) */
+  function refreshResult(msg) {
+    var res = computeCek();
+    cek.result = res;
+    cek.step = 'hasil';
+    store.set(K.cek, res);
+    var h = store.get(K.history, []);
+    if (Array.isArray(h) && h.length) { h[0].level = res.level; h[0].foto = res.photo ? res.photo.verdict : ''; store.set(K.history, h); }
+    if (location.hash !== '#/cek-kaki/hasil') location.hash = '#/cek-kaki/hasil'; else router();
+    window.scrollTo(0, 0);
+    if (msg) toast(msg);
+  }
+
+  function dualBadge(r) {
+    var ci = COL_INFO[r.col] || COL_INFO.none;
+    var bt = D.triage[r.base];
+    var phTone = r.col === 'luka' && r.photo && r.photo.verdict === 'parah' ? 'darurat' : ci.tone;
+    var lbl = ci.label + (r.colEff && r.colEff !== r.col ? ' (sudah diperiksa)' : '');
+    return '<section class="dual-badge" aria-label="Sumber warna hasil">' +
+      '<div class="dual-badge__item risk--' + bt.tone + '"><span>' + ic('clipboard') + ' Status gejala & riwayat</span><strong><i aria-hidden="true"></i>' + LV_NAME[r.base] + '</strong></div>' +
+      '<div class="dual-badge__item' + (phTone ? ' risk--' + phTone : ' is-neutral') + '"><span>' + ic('camera') + ' Analisis foto (AI)</span><strong><i aria-hidden="true"></i>' + esc(lbl) + '</strong></div>' +
+      '<p class="dual-badge__sum">Warna akhir: <strong>' + LV_NAME[r.level] + '</strong> — mengikuti yang paling berhati-hati.</p>' +
+    '</section>';
+  }
+
+  /* "Dasar hasil ini": kolom jawaban ceklis | kolom analisis foto, lalu kesimpulan */
+  function basisHtml(r) {
+    var li = function (x) { return '<li>' + ic('chevron-right') + '<span>' + esc(x) + '</span></li>'; };
+    var ci = COL_INFO[r.col] || COL_INFO.none;
+    var phTone = r.col === 'luka' && r.photo && r.photo.verdict === 'parah' ? 'darurat' : ci.tone;
+    var cross = r.notes.filter(function (n) { return /^Catatan silang|^Foto kurang jelas|^Anda sudah memeriksa|^Hasil ini hanya/.test(n); });
+    var other = r.notes.filter(function (n) { return cross.indexOf(n) < 0; });
+    var sum = cross.length ? cross.map(function (n) { n = n.replace(/^Catatan silang: /, ''); return n.charAt(0).toUpperCase() + n.slice(1); })
+      : [r.col === 'none' ? 'Hasil hanya berdasarkan jawaban ceklis.' : 'Jawaban ceklis dan hasil foto sejalan.'];
+    return '<section class="card basis"><h2 class="h3">' + ic('list') + ' Dasar hasil ini</h2>' +
+      '<div class="basis__cols">' +
+        '<div class="basis__col risk--' + D.triage[r.base].tone + '"><div class="basis__head"><span>' + ic('clipboard') + ' Jawaban ceklis</span><b>' + LV_NAME[r.base] + '</b></div>' +
+          '<ul class="reason-list">' + (r.qReasons || []).map(li).join('') + '</ul>' +
+          (other.length ? '<div class="basis__extra">' + other.map(function (n) { return '<p>' + ic('info') + '<span>' + esc(n) + '</span></p>'; }).join('') + '</div>' : '') + '</div>' +
+        '<div class="basis__col' + (phTone ? ' risk--' + phTone : ' is-neutral') + '"><div class="basis__head"><span>' + ic('camera') + ' Analisis foto (AI)</span><b>' + esc(ci.label) + '</b></div>' +
+          '<ul class="reason-list">' + (r.aiLines || []).map(li).join('') + '</ul></div>' +
+      '</div>' +
+      '<div class="basis__sum risk--' + D.triage[r.level].tone + '"><div class="basis__head"><span>' + ic('check-circle') + ' Kesimpulan</span><b>' + LV_NAME[r.level] + (r.tag ? ' · ' + esc(r.tag) : '') + '</b></div>' +
+        sum.map(function (n) { return '<p>' + esc(n) + '</p>'; }).join('') +
+        '<p class="small muted">Warna akhir mengikuti tingkat kehati-hatian tertinggi antara jawaban ceklis dan hasil foto. Foto tidak pernah menurunkan warna dari jawaban; foto yang kurang jelas tidak dipakai.</p></div>' +
+    '</section>';
+  }
+
   function renderCekResult() {
-    var r = cek.result, t = D.triage[r.level];
-    if (r.held) t = Object.assign({}, t, {
-      title: 'Foto menunjukkan kemungkinan luka terbuka. Pastikan dulu dengan memeriksa langsung kaki Anda — sementara hasil ditahan di ORANYE.',
-      actions: ['Lihat bagian kaki yang ditandai pada foto di tempat terang, lalu jawab pertanyaan di atas: <strong>ada luka atau tidak</strong>.'].concat(t.actions)
-    });
+    var r = cek.result, t = resultView(r);
+    var raised = r.base && LV_RANK[r.level] > LV_RANK[r.base];
     var needAid = r.level === 'merah' || r.level === 'oranye';
     var head = pageHead({ badge: ic('clipboard') + ' Hasil Cek Kaki', title: 'Hasil & langkah berikutnya', sub: 'Diperiksa pada ' + fmtDate(r.date) });
 
     var verdict = '<article class="risk-card risk--' + t.tone + '">' +
-      '<header class="risk-card__head">' + ic(t.icon) + '<div><span class="risk-card__label">' + t.label + '</span><span class="risk-card__sub">' + t.when + '</span></div></header>' +
+      '<header class="risk-card__head">' + ic(t.icon) + '<div><span class="risk-card__label">' + t.label + (r.tag ? ' <em class="risk-card__tag">' + esc(r.tag) + '</em>' : '') + '</span><span class="risk-card__sub">' + t.when + '</span></div></header>' +
       '<div class="risk-card__body"><h2>' + t.title + '</h2>' +
         '<h3>Yang perlu dilakukan:</h3><ol class="action-list">' + t.actions.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
       '</div></article>';
@@ -594,27 +931,34 @@
       faskesButtons(r.level) +
       '<p class="small muted">Tombol peta membuka Google Maps dengan lokasi Anda. Untuk keadaan gawat, telepon 119.</p></section>';
 
-    var conflict = r.conflict ? '<div class="card conflict" id="konfirmasi-foto">' +
-      '<h2 class="h3">' + ic('alert-circle') + ' Foto menandai area yang mirip luka</h2>' +
-      '<p>Anda menjawab <strong>tidak ada luka terbuka</strong>, tetapi komputer melihat area yang mirip luka pada foto (lihat kotak merah di bawah). Mohon periksa langsung kaki Anda di bagian itu.</p>' +
-      '<div class="conflict__btns"><button type="button" class="btn btn-danger btn-lg" data-action="photo-confirm" data-val="ya">' + ic('check') + ' Ya, memang ada luka</button>' +
-      '<button type="button" class="btn btn-outline btn-lg" data-action="photo-confirm" data-val="tidak">' + ic('x') + ' Tidak ada luka</button></div>' +
-      (r.held ? '<p><strong>Sampai Anda memilih, hasil sementara ditahan di ORANYE.</strong> Jika memang tidak ada luka, hasil kembali mengikuti jawaban Anda.</p>' : '') +
-      '<p class="small muted">Jawaban Anda yang menentukan hasil. Jika ragu, pilih “Ya” dan periksakan ke Puskesmas.</p></div>' : '';
+    var isLuka = r.col === 'luka';
+    var conflict = r.ask ? '<div class="card conflict" id="konfirmasi-foto">' +
+      '<h2 class="h3">' + ic('alert-circle') + (isLuka ? ' Foto menandai area yang mirip luka' : ' Foto memperlihatkan area yang meragukan') + '</h2>' +
+      '<p>Anda menjawab <strong>tidak ada luka terbuka</strong>, tetapi komputer ' + (isLuka ? 'melihat area yang mirip luka' : 'melihat area yang belum bisa dipastikan') + ' pada foto (lihat foto di bawah). Periksa langsung bagian itu di tempat terang.</p>' +
+      '<div class="conflict__btns"><button type="button" class="btn btn-danger btn-lg" data-action="photo-confirm" data-val="ya">' + ic('check') + ' Ya, ternyata ada luka</button>' +
+      '<button type="button" class="btn btn-outline btn-lg" data-action="photo-confirm" data-val="tidak">' + ic('x') + ' Sudah saya periksa, tidak ada luka</button></div>' +
+      '<p class="small muted">' + (isLuka ? 'Jika memang tidak ada luka, temuan foto dianggap “meragukan” — tidak langsung “aman”, karena komputer tetap melihat sesuatu.' : 'Area yang meragukan tetap perlu dipastikan petugas kesehatan, jadi warna tidak diturunkan.') +
+      ' Jika ragu, pilih “Ya” dan periksakan ke Puskesmas.</p></div>' : '';
+
+    var addPhoto = !r.photo ? '<section class="card add-photo">' +
+      '<h2 class="h3">' + ic('camera') + (r.level === 'merah' ? ' Foto untuk dokter (opsional)' : ' Tambahkan foto kaki (opsional)') + '</h2>' +
+      '<p class="muted">' + (r.level === 'merah' ? 'Jangan menunda ke IGD. Jika sempat, foto kaki bisa dilampirkan sebagai dokumentasi untuk dokter. Foto tidak dikirim ke mana pun.'
+        : 'Foto bisa membantu menemukan luka yang belum disadari. Hasil akan diperbarui — warna tidak akan turun karena foto.') + '</p>' +
+      photoInputs('tambah') + '</section>' : '';
 
     var photoBlock = r.photo && photoState.status === 'done' && photoState.result ? photoResultHtml(photoState.result) : '';
 
-    var basis = '<section class="card"><h2 class="h3">' + ic('list') + ' Dasar hasil ini</h2>' +
-      '<ul class="reason-list">' + r.reasons.map(function (x) { return '<li>' + ic('chevron-right') + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul>' +
-      (r.notes.length ? '<div class="notes">' + r.notes.map(function (n) { return '<p>' + ic('info') + '<span>' + esc(n) + '</span></p>'; }).join('') + '</div>' : '') +
-      '<p class="small muted">Aturan warna: tanda bahaya → MERAH; luka terbuka apa pun → minimal ORANYE; faktor risiko tanpa luka → KUNING; foto menunjukkan luka yang belum Anda pastikan → sementara ORANYE. Jawaban gejala selalu lebih menentukan daripada hasil foto.</p></section>';
+    var basis = basisHtml(r);
 
     app.innerHTML = head + '<div class="container section">' +
       (r.earlyExit ? '<div class="alert alert--error" role="alert">' + ic('alert-triangle') + '<span><strong>Ada tanda bahaya.</strong> Hasil langsung ditampilkan agar Anda bisa segera bertindak. Pertanyaan lain dapat diisi nanti.</span></div>' : '') +
-      (r.held ? conflict : '') +
+      (raised ? conflict : '') +
+      (r.base ? dualBadge(r) : '') +
       '<div class="result-top">' + verdict + faskes + '</div>' +
-      (r.held ? '' : conflict) +
+      (raised ? '' : conflict) +
+      (r.level === 'merah' ? addPhoto : '') +
       (needAid ? firstAidHtml(true) : '') +
+      (r.level === 'merah' ? '' : addPhoto) +
       photoBlock + basis +
       disclaimer() +
       '<div class="action-grid action-grid--4">' +
@@ -680,10 +1024,11 @@
   }
 
   function photoInputs(compact) {
+    var add = compact === 'tambah';
     return '<div class="photo-pick' + (compact ? ' photo-pick--inline' : '') + '">' +
-      '<label class="btn btn-primary btn-lg photo-pick__btn">' + ic('camera') + (compact ? ' Foto ulang' : ' Ambil foto dengan kamera') +
+      '<label class="btn btn-primary btn-lg photo-pick__btn">' + ic('camera') + (add ? ' Ambil foto' : compact ? ' Foto ulang' : ' Ambil foto dengan kamera') +
         '<input type="file" accept="image/*" capture="environment" data-photo-input class="sr-only"></label>' +
-      '<label class="btn btn-outline btn-lg photo-pick__btn">' + ic('upload') + (compact ? ' Unggah foto lain' : ' Unggah dari galeri') +
+      '<label class="btn btn-outline btn-lg photo-pick__btn">' + ic('upload') + (add ? ' Unggah dari galeri' : compact ? ' Unggah foto lain' : ' Unggah dari galeri') +
         '<input type="file" accept="image/*" data-photo-input class="sr-only"></label>' +
       '</div>';
   }
@@ -743,7 +1088,8 @@
     }
     if (photoState.imgUrl) { try { URL.revokeObjectURL(photoState.imgUrl); } catch (e) { /* */ } }
     var url = URL.createObjectURL(file);
-    photoState = { status: 'loading', progress: 2, label: 'Membuka foto', result: null, imgUrl: url, error: '', heat: false };
+    var from = cek.step === 'hasil' && cek.result ? 'hasil' : 'cek';   // foto dari halaman hasil -> hasil diperbarui
+    photoState = { status: 'loading', progress: 2, label: 'Membuka foto', result: null, imgUrl: url, error: '', heat: false, from: from };
     cek.photoDecision = '';
     showPhotoStep();
     var img = new Image();
@@ -755,10 +1101,9 @@
     img.src = url;
   }
 
-  /* Foto selalu dianalisis di langkah 3 Cek Kaki */
+  /* Foto selalu dianalisis di langkah 1 Cek Kaki */
   function showPhotoStep() {
-    if (cek.step === 'hasil') cek.step = 3;
-    if (cek.step !== 3) cek.step = 3;
+    cek.step = 1;
     if (location.hash !== '#/cek-kaki') location.hash = '#/cek-kaki'; else router();
     window.scrollTo(0, 0);
   }
@@ -783,7 +1128,8 @@
         res.date = new Date().toISOString();
         photoState.status = 'done'; photoState.result = res;
         track('photo_analysis', { verdict: photoVerdict(res) });
-        finishCek();
+        if (photoState.from === 'hasil' && cek.result) refreshResult('Foto ditambahkan — hasil diperbarui.');
+        else { cek.step = 1; rerenderAndTop(); }
       });
     }).catch(function (e) {
       console.error(e);
@@ -909,13 +1255,13 @@
         live: res ? stageFig('heat', 'Peta panas CAM: merah = mirip ulkus, biru = kulit normal') : '' },
       { t: 'Fitur jaringan (warna RYB)', i: 'droplet', d: 'Di dalam area lesi, piksel dikelompokkan dengan model warna luka Red–Yellow–Black (HSV): merah = granulasi, kuning = slough/fibrin, hitam = nekrosis.',
         live: res && res.isUlcer ? '<p>Merah ' + pct(res.tissue.merah) + ' • Kuning ' + pct(res.tissue.kuning) + ' • Hitam ' + pct(res.tissue.hitam) + '</p>' : (res ? '<p class="muted">Tidak dihitung (tidak ada lesi).</p>' : '') },
-      { t: 'Keputusan foto & penggabungan dengan jawaban', i: 'check-circle', d: (FU ? 'Skor foto &lt; ' + dec(M.thr, 3) + ' = <strong>tidak tampak luka</strong>; ' + dec(M.thr, 3) + '–' + dec(M.thrUlcer, 3) + ' = <strong>meragukan</strong> (diminta cek langsung/foto ulang); ≥ ' + dec(M.thrUlcer, 3) + ' = <strong>luka</strong>. Kedua ambang dipilih dari data validasi saja (sensitivitas ≥ 95% dan spesifisitas ≥ 95%).' : '<strong>Luka</strong> jika probabilitas jendela tertinggi ≥ 0,5.') + ' Luas lesi = piksel berwarna luka di dalam sel yang ditandai CNN (ambang sel 0,7) dibagi luas kaki. <strong>Luas/berat</strong> jika luas ≥ 10%, ATAU hitam ≥ 25% lesi (luas ≥ 1%), ATAU ≥ 2 lesi dengan luas ≥ 5%. Hasil foto <strong>tidak pernah menurunkan</strong> warna triase dari jawaban gejala; bila foto melihat luka tetapi pengguna menjawab tidak ada luka, pengguna diminta memeriksa ulang dan jawabannya yang dipakai.',
+      { t: 'Keputusan foto & penggabungan dengan jawaban', i: 'check-circle', d: (FU ? 'Skor foto &lt; ' + dec(M.thr, 3) + ' = <strong>tidak tampak luka</strong>; ' + dec(M.thr, 3) + '–' + dec(M.thrUlcer, 3) + ' = <strong>meragukan</strong> (diminta cek langsung/foto ulang); ≥ ' + dec(M.thrUlcer, 3) + ' = <strong>luka</strong>. Kedua ambang dipilih dari data validasi saja (sensitivitas ≥ 95% dan spesifisitas ≥ 95%).' : '<strong>Luka</strong> jika probabilitas jendela tertinggi ≥ 0,5.') + ' Luas lesi = piksel berwarna luka di dalam sel yang ditandai CNN (ambang sel 0,7) dibagi luas kaki. <strong>Luas/berat</strong> jika luas ≥ 10%, ATAU hitam ≥ 25% lesi (luas ≥ 1%), ATAU ≥ 2 lesi dengan luas ≥ 5%. Hasil foto <strong>tidak pernah menurunkan</strong> warna triase dari jawaban gejala. Warna akhir = tingkat kehati-hatian tertinggi dari keduanya: foto <em>meragukan</em> menaikkan HIJAU→KUNING dan KUNING→ORANYE; foto <em>luka</em> menaikkan ke minimal ORANYE; foto kurang jelas tidak dipakai. Bila pengguna sudah memeriksa langsung dan tidak menemukan luka, temuan <em>luka</em> diturunkan menjadi <em>meragukan</em> (tidak pernah menjadi aman).',
         live: res ? '<p><strong>' + SEV[v].label + '</strong> — probabilitas ulkus maks. ' + pct(res.prob, 1) + ', keyakinan ' + pct(res.confidence, 1) + ', luas lesi ' + pct(res.areaFrac, 1) + ', waktu ' + (res.ms / 1000).toFixed(1).replace('.', ',') + ' detik.</p>' + stageFig('final', 'Keluaran akhir yang ditampilkan ke pengguna') : '' }
     ];
 
     var pipe = '<section class="section-block"><h2 class="section-title">' + ic('activity') + ' A. Alur analisis (pipeline)</h2>' +
       (res ? '<p class="muted section-sub">Ditampilkan dengan foto terakhir yang Anda analisis.</p>'
-           : '<div class="alert alert--info">' + ic('info') + '<span>Analisis satu foto di langkah 3 <a class="link-inline" href="#/cek-kaki">Cek Kaki</a> untuk melihat setiap tahap diterapkan pada foto Anda.</span></div>') +
+           : '<div class="alert alert--info">' + ic('info') + '<span>Analisis satu foto di langkah 1 <a class="link-inline" href="#/cek-kaki">Cek Kaki</a> untuk melihat setiap tahap diterapkan pada foto Anda.</span></div>') +
       '<ol class="pipeline">' + steps.map(function (s, i) {
         return '<li class="pipeline__step"><div class="pipeline__num">' + (i + 1) + '</div><div class="pipeline__body"><h3 class="h4">' + ic(s.i) + ' ' + s.t + '</h3><p>' + s.d + '</p>' + (s.live ? '<div class="pipeline__live">' + s.live + '</div>' : '') + '</div></li>';
       }).join('') + '</ol></section>';
@@ -1091,7 +1437,7 @@
   }
 
   function careWound() {
-    return '<div class="alert alert--error">' + ic('alert-triangle') + '<span><strong>Ada nanah, bau, kemerahan meluas, kulit menghitam, atau demam?</strong> Jangan dirawat sendiri — <a class="link-inline" href="#/darurat">segera ke IGD</a> atau telepon 119.</span></div>' +
+    return '<div class="alert alert--error">' + ic('alert-triangle') + '<span><strong>Kulit menghitam, kemerahan makin meluas, atau demam?</strong> <a class="link-inline" href="#/darurat">Segera ke IGD</a> atau telepon 119. <strong>Ada nanah atau bau?</strong> Jangan dirawat sendiri — periksakan ke Puskesmas/RS hari ini.</span></div>' +
       firstAidHtml(false) +
       '<div class="cta-strip"><div><strong>Belum yakin seberapa serius kondisinya?</strong><p>Cek kaki 3 menit untuk mendapat warna hasil dan langkah yang jelas.</p></div>' +
       '<a class="btn btn-light" href="#/cek-kaki" data-action="start-cek">Cek Kaki Sekarang ' + ic('arrow-right') + '</a></div>';
@@ -1148,6 +1494,15 @@
       '</div>';
   }
 
+  /* Ilustrasi alas kaki: potongan dari satu gambar, assets/img/alas-kaki/ */
+  var SHOE_GOOD = [['aman-ujung', 'Ujung sepatu lebar'], ['aman-sol', 'Sol empuk & tebal'], ['aman-kaus', 'Kaus kaki katun lembut'], ['aman-sandal', 'Sandal khusus dalam rumah']];
+  var SHOE_BAD = [['hindari-nyeker', 'Tanpa alas kaki (nyeker)'], ['hindari-hak', 'Sepatu sempit & hak tinggi'], ['hindari-jepit', 'Sandal jepit tipis'], ['hindari-periksa', 'Memakai tanpa diperiksa']];
+  function shoeTiles(list, kind) {
+    return '<ul class="shoe-tiles shoe-tiles--' + kind + '">' + list.map(function (x) {
+      return '<li><img src="assets/img/alas-kaki/' + x[0] + '.jpg" alt="' + esc(x[1]) + '" loading="lazy" width="216" height="216"><span>' + esc(x[1]) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
   function careFootwear() {
     var p = D.pressurePoints[ppActive];
     return '<div class="fact-banner">' + ic('alert-triangle') + '<div><strong class="fact-banner__title">Jangan nyeker, juga di dalam rumah</strong>' +
@@ -1161,9 +1516,9 @@
         '<div class="pp-detail" id="pp-detail" aria-live="polite"><strong>' + esc(p.name) + '</strong><p>' + esc(p.text) + '</p></div>' +
       '</div></div>' +
       '<div class="two-col">' +
-        '<div class="card list-card list-card--good"><h2 class="h3">' + ic('check-circle') + ' Alas kaki yang aman</h2><ul>' +
+        '<div class="card list-card list-card--good"><h2 class="h3">' + ic('check-circle') + ' Alas kaki yang aman</h2>' + shoeTiles(SHOE_GOOD, 'good') + '<ul>' +
           D.footwearGood.map(function (x) { return '<li>' + ic('check') + '<span>' + x + '</span></li>'; }).join('') + '</ul></div>' +
-        '<div class="card list-card list-card--bad"><h2 class="h3">' + ic('ban') + ' Hindari</h2><ul>' +
+        '<div class="card list-card list-card--bad"><h2 class="h3">' + ic('ban') + ' Hindari</h2>' + shoeTiles(SHOE_BAD, 'bad') + '<ul>' +
           D.footwearBad.map(function (x) { return '<li>' + ic('x') + '<span>' + x + '</span></li>'; }).join('') + '</ul></div>' +
       '</div>';
   }
@@ -1205,7 +1560,7 @@
       '</div>' +
       firstAidHtml(false) +
       '<div class="card"><h2 class="h3">' + ic('camera') + ' Foto kaki untuk ditunjukkan ke dokter</h2>' + photoGuide() +
-        '<p class="small muted">Foto yang jelas membantu dokter/perawat menilai perkembangan luka. Foto juga bisa dianalisis di langkah 3 <a class="link-inline" href="#/cek-kaki">Cek Kaki</a>.</p></div>' +
+        '<p class="small muted">Foto yang jelas membantu dokter/perawat menilai perkembangan luka. Foto juga bisa dianalisis di langkah 1 <a class="link-inline" href="#/cek-kaki">Cek Kaki</a>.</p></div>' +
       '</div>';
   }
 
@@ -1216,8 +1571,10 @@
     var r = store.get(K.cek, null);
     var L = ['*Ringkasan Cek Kaki — CekKaki.id*', 'Dibuat: ' + fmtDate(new Date().toISOString())];
     if (r && D.triage[r.level]) {
-      var t = D.triage[r.level];
-      L.push('', '*HASIL: ' + t.label + '*', t.when, 'Tanggal cek: ' + fmtDate(r.date), '', 'Dasar hasil:');
+      var t = resultView(r);
+      L.push('', '*HASIL: ' + t.label + (r.tag ? ' (' + r.tag + ')' : '') + '*', t.when, 'Tanggal cek: ' + fmtDate(r.date));
+      if (r.base && COL_INFO[r.col]) L.push('Gejala & riwayat: ' + LV_NAME[r.base] + ' • Analisis foto (AI): ' + COL_INFO[r.col].label);
+      L.push('', 'Dasar hasil:');
       r.reasons.forEach(function (x) { L.push('- ' + x); });
       if (r.photo) {
         L.push('', 'Foto kaki (perkiraan komputer): ' + SEV[r.photo.verdict].label.replace('Foto: ', ''));
@@ -1225,6 +1582,7 @@
         if (r.photo.isUlcer && r.photo.verdict !== 'kurang_jelas') L.push('- Area ditandai: ' + r.photo.lesions + ', luas ±' + pct(r.photo.areaFrac) + ' permukaan kaki di foto');
       }
       L.push('', 'Saran: ' + stripTags(t.title));
+      (r.notes || []).forEach(function (n) { if (/^Catatan silang/.test(n)) L.push(n); });
     } else {
       L.push('', 'Belum ada hasil cek kaki.');
     }
@@ -1250,6 +1608,22 @@
   var surveyDraft = { mudah: '', paham: '', saran: '' };
   var surveyJustSent = false;
 
+  /* Foto hasil analisis untuk ringkasan/cetak. Foto TIDAK disimpan permanen (privasi):
+   * hanya tersedia selama halaman belum dimuat ulang sejak foto dianalisis. */
+  function summaryPhoto(r, ph) {
+    var res = photoState.status === 'done' && photoState.result;
+    if (!res || !cek.result || cek.result.date !== r.date) {
+      return '<p class="small muted sum-photo__none">Gambar foto tidak disimpan di perangkat. Untuk memasukkan gambar ke laporan, lakukan Cek Kaki dengan foto lalu buka ringkasan ini tanpa memuat ulang halaman.</p>';
+    }
+    var src = res.stages.final, k = Math.min(1, 900 / Math.max(src.width, src.height));
+    var c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    var boxes = ph.isUlcer && ph.verdict !== 'kurang_jelas';
+    return '<figure class="sum-photo"><img src="' + c.toDataURL('image/jpeg', 0.85) + '" alt="Foto kaki yang dianalisis' + (boxes ? ', area mirip luka ditandai kotak merah' : '') + '" width="' + c.width + '" height="' + c.height + '">' +
+      '<figcaption>' + (boxes ? 'Kotak merah bernomor = area yang mirip luka menurut komputer.' : 'Foto yang dianalisis komputer.') + '</figcaption></figure>';
+  }
+
   function renderResult() {
     var r = store.get(K.cek, null);
     if (r && !D.triage[r.level]) r = null;
@@ -1265,7 +1639,7 @@
         '<div class="action-grid"><a class="btn btn-primary btn-lg" href="#/cek-kaki" data-action="start-cek">' + ic('foot') + ' Cek Kaki Sekarang</a></div></div></div>';
       return;
     }
-    var t = D.triage[r.level];
+    var t = resultView(r);
     var ph = r.photo;
 
     app.innerHTML = head + '<div class="container section narrow">' +
@@ -1277,7 +1651,8 @@
           '<div><dt>Tes sentuhan</dt><dd>' + (r.ipttDone ? r.ipttNumb + ' dari 6 titik tidak terasa' : 'Tidak dilakukan') + '</dd></div>' +
           (ph ? '<div><dt>Foto kaki (perkiraan komputer)</dt><dd>' + SEV[ph.verdict].label.replace('Foto: ', '') +
             (!noConf(ph.verdict) ? ' — keyakinan ' + pctConf(ph.confidence) : '') +
-            (ph.isUlcer && ph.verdict !== 'kurang_jelas' ? '; ' + ph.lesions + ' area, ±' + pct(ph.areaFrac) + ' permukaan kaki' : '') + '</dd></div>' : '') +
+            (ph.isUlcer && ph.verdict !== 'kurang_jelas' ? '; ' + ph.lesions + ' area, ±' + pct(ph.areaFrac) + ' permukaan kaki' : '') +
+            summaryPhoto(r, ph) + '</dd></div>' : '') +
           '<div><dt>Yang perlu dilakukan</dt><dd>' + t.title + '<ol class="action-list action-list--sm">' + t.actions.map(function (a) { return '<li>' + a + '</li>'; }).join('') + '</ol></dd></div></dl></section>' +
         '<p class="summary-card__note">' + ic('info') + '<span>Hasil ini adalah skrining awal mandiri, <strong>bukan diagnosis</strong>. Tunjukkan kepada tenaga kesehatan.</span></p>' +
       '</div>' +
@@ -1419,7 +1794,7 @@
   }
 
   function focusMissing(id) {
-    var first = document.getElementById('q-' + id);
+    var first = document.getElementById('q-' + id) || document.querySelector('[data-q="' + id + '"]:not([hidden])');
     if (!first) return;
     first.scrollIntoView({ behavior: 'smooth', block: 'center' });
     var inp = first.querySelector('input');
@@ -1446,14 +1821,12 @@
       track('select_role', { role: r });
     },
     'cek-next': function () {
-      var qs = cek.step === 1 ? D.dangerQuestions.concat([D.woundQuestion]) : D.riskQuestions;
+      if (cek.step !== 2) { cek.step = 2; return rerenderAndTop(); }
+      if (anyDanger()) { cek.missing = []; cek.skinError = false; return finishCek(); }   // tanda bahaya: hasil langsung
+      var qs = activeBlock1().concat(D.riskQuestions);
       var miss = qs.filter(function (q) { return !cek.answers[q.id]; }).map(function (q) { return q.id; });
       cek.missing = miss;
-      if (cek.step === 1) {
-        var danger = D.dangerQuestions.some(function (q) { return cek.answers[q.id] === 'ya'; });
-        if (danger) { cek.missing = []; return finishCek(); }   // tanda bahaya: hasil langsung
-      }
-      var skinMiss = cek.step === 2 && !cek.skin.length;
+      var skinMiss = !cek.skin.length;
       cek.skinError = skinMiss;
       if (miss.length || skinMiss) {
         router();
@@ -1462,29 +1835,30 @@
         toast(miss.length ? 'Masih ada ' + miss.length + ' pertanyaan yang belum dijawab.' : 'Centang minimal satu kondisi kulit.');
         return;
       }
-      cek.step = cek.step + 1;
-      rerenderAndTop();
+      finishCek();
     },
     'cek-back': function () {
-      if (cek.step === 3) cek.step = 2; else if (cek.step === 2) cek.step = 1;
+      cek.step = 1;
       if (photoState.status === 'error') photoState.status = 'idle';
       rerenderAndTop();
     },
-    'cek-finish': function () { photoState = { status: 'idle', progress: 0, label: '', result: null, imgUrl: '', error: '', heat: false }; finishCek(); },
+    'cek-skip-photo': function () {
+      if (photoState.status !== 'done') photoState = { status: 'idle', progress: 0, label: '', result: null, imgUrl: '', error: '', heat: false };
+      cek.step = 2;
+      rerenderAndTop();
+    },
+    'cek-photo-clear': function () {
+      if (photoState.imgUrl) { try { URL.revokeObjectURL(photoState.imgUrl); } catch (e) { /* */ } }
+      photoState = { status: 'idle', progress: 0, label: '', result: null, imgUrl: '', error: '', heat: false };
+      cek.photoDecision = '';
+      rerenderAndTop();
+    },
     'cek-restart': function () { ACTIONS['start-cek'](); window.scrollTo(0, 0); },
     'photo-confirm': function (el) {
       var v = el.getAttribute('data-val');
       cek.photoDecision = v;
       if (v === 'ya') cek.answers.luka = 'ya';
-      var res = computeCek();
-      res.earlyExit = false;
-      cek.result = res;
-      store.set(K.cek, res);
-      var h = store.get(K.history, []);
-      if (Array.isArray(h) && h.length) { h[0].level = res.level; store.set(K.history, h); }
-      router();
-      window.scrollTo(0, 0);
-      toast(v === 'ya' ? 'Hasil diperbarui: ada luka terbuka.' : 'Baik, jawaban Anda yang dipakai.');
+      refreshResult(v === 'ya' ? 'Hasil diperbarui: ada luka terbuka.' : 'Terima kasih — hasil diperbarui.');
     },
     'toggle-toe': function (el) {
       var i = +el.getAttribute('data-idx');
@@ -1499,8 +1873,15 @@
     },
     'reveal-photo': function (el) {
       var fig = el.closest('.rphoto');
-      if (fig) fig.classList.add('is-revealed');
-      el.remove();
+      if (!fig) return;
+      fig.classList.add('is-revealed');
+      var h = fig.querySelector('.rphoto__hide'); if (h) h.focus();
+    },
+    'hide-photo': function (el) {
+      var fig = el.closest('.rphoto');
+      if (!fig) return;
+      fig.classList.remove('is-revealed');
+      var r = fig.querySelector('.rphoto__reveal'); if (r) r.focus();
     },
     'pp': function (el) {
       var i = +el.getAttribute('data-idx');
@@ -1584,6 +1965,8 @@
       cek.answers[t.name] = t.value;
       cek.missing = cek.missing.filter(function (m) { return m !== t.name; });
       if (fs) fs.classList.remove('is-missing');
+      var dn = document.getElementById('danger-now');
+      if (scope === 'cek1') { syncFollowups(scopeEl); if (dn) dn.hidden = !anyDanger(); }
     } else if (scope === 'cek2' && t.type === 'checkbox' && t.name === 'skin') {
       var boxes = scopeEl.querySelectorAll('input[name="skin"]');
       if (t.value === 'normal' && t.checked) Array.prototype.forEach.call(boxes, function (b) { if (b.value !== 'normal') b.checked = false; });
@@ -1596,7 +1979,7 @@
       });
       if (cek.skin.length) {
         cek.skinError = false;
-        var g = scopeEl.querySelector('.skin-grid'), er = document.getElementById('skin-error');
+        var g = scopeEl.querySelector('.skin-wrap'), er = document.getElementById('skin-error');
         if (g) g.classList.remove('is-missing');
         if (er) er.hidden = true;
       }
@@ -1625,7 +2008,8 @@
   var SCALES = [1, 1.125, 1.25];
   function applyFont(i) {
     i = Math.max(0, Math.min(SCALES.length - 1, i));
-    document.documentElement.style.fontSize = (SCALES[i] * 100) + '%';
+    document.documentElement.style.setProperty('--fs-scale', SCALES[i]);   // dikalikan ukuran dasar di CSS (HP sedikit lebih kecil)
+    document.documentElement.style.fontSize = '';
     store.set(K.font, i);
     var dec = document.getElementById('font-dec'), inc = document.getElementById('font-inc');
     if (dec) dec.disabled = i === 0;

@@ -124,19 +124,75 @@
     return { h: a.h, w: a.w, c: a.c, data: out };
   }
 
+  /* Percepatan: beberapa konvolusi 1x1 yang membaca tensor yang sama (cabang blok + jalur pintas)
+   * dihitung sekaligus. Input dibaca sekali dan nilai nol (hasil ReLU) dilewati sekali untuk semua
+   * cabang. Urutan penjumlahan per keluaran tetap sama, jadi hasilnya identik dengan versi terpisah. */
+  function fusePlan(model) {
+    if (model._fuse) return model._fuse;
+    var W = model.weights, groups = {}, plan = {};
+    model.spec.ops.forEach(function (o) {
+      if (o.op === 'conv' && o.k === 1 && o.s === 1) (groups[o.src] = groups[o.src] || []).push(o);
+    });
+    Object.keys(groups).forEach(function (src) {
+      var g = groups[src];
+      if (g.length < 2) return;
+      var cin = g[0].cin, tot = 0, off = 0, k, ci, c;
+      for (k = 0; k < g.length; k++) tot += g[k].cout;
+      var w = new Float32Array(cin * tot), b = new Float32Array(tot), offs = [];
+      for (k = 0; k < g.length; k++) {
+        var o = g[k], wo = W.subarray(o.w[0], o.w[0] + o.w[1]);
+        for (ci = 0; ci < cin; ci++) for (c = 0; c < o.cout; c++) w[ci * tot + off + c] = wo[ci * o.cout + c];
+        for (c = 0; c < o.cout; c++) b[off + c] = W[o.b[0] + c];
+        offs.push(off); off += o.cout;
+      }
+      plan[src] = { g: g, offs: offs, cin: cin, tot: tot, w: w, b: b };
+    });
+    model._fuse = plan;
+    return plan;
+  }
+
+  function convGroup(t, P, env) {
+    var n = t.h * t.w, cin = P.cin, tot = P.tot, w = P.w, b = P.b, inp = t.data, acc = new Float32Array(tot);
+    var g = P.g, outs = [], k, c;
+    for (k = 0; k < g.length; k++) outs.push(new Float32Array(n * g[k].cout));
+    for (var p = 0; p < n; p++) {
+      acc.set(b);
+      var ii = p * cin;
+      for (var ci = 0; ci < cin; ci++) {
+        var v = inp[ii + ci];
+        if (v === 0) continue;
+        var wo = ci * tot;
+        for (c = 0; c < tot; c++) acc[c] += v * w[wo + c];
+      }
+      for (k = 0; k < g.length; k++) {
+        var oc = g[k].cout, off = P.offs[k], dst = outs[k], ob = p * oc, relu = g[k].relu;
+        for (c = 0; c < oc; c++) { var a = acc[off + c]; dst[ob + c] = relu && a < 0 ? 0 : a; }
+      }
+    }
+    for (k = 0; k < g.length; k++) env[g[k].dst] = { h: t.h, w: t.w, c: g[k].cout, data: outs[k] };
+  }
+
+  /** Jalankan satu operasi; hasil disimpan di env[op.dst]. */
+  function runOp(model, env, op) {
+    if (env[op.dst]) return;                       // sudah dihitung bersama kelompoknya
+    var W = model.weights, plan = fusePlan(model);
+    if (op.op === 'conv' && op.k === 1 && op.s === 1 && plan[op.src]) return convGroup(env[op.src], plan[op.src], env);
+    var r;
+    if (op.op === 'conv') r = conv(env[op.src], op, W);
+    else if (op.op === 'dw') r = dwconv(env[op.src], op, W);
+    else if (op.op === 'pool') r = pool(env[op.src]);
+    else if (op.op === 'concat') r = concat(op.srcs.map(function (s) { return env[s]; }));
+    else if (op.op === 'add') r = add(env[op.a], env[op.b], op.relu);
+    else throw new Error('op tidak dikenal: ' + op.op);
+    env[op.dst] = r;
+  }
+
   /** Jalankan batang CNN. input: {h,w,c:3,data} sudah dinormalisasi. onStep(i,n) opsional. */
   function runTrunk(model, input, onStep) {
-    var W = model.weights, env = { img: input }, ops = model.spec.ops;
+    var env = { img: input }, ops = model.spec.ops;
     for (var i = 0; i < ops.length; i++) {
-      var op = ops[i], r;
-      if (op.op === 'conv') r = conv(env[op.src], op, W);
-      else if (op.op === 'dw') r = dwconv(env[op.src], op, W);
-      else if (op.op === 'pool') r = pool(env[op.src]);
-      else if (op.op === 'concat') r = concat(op.srcs.map(function (s) { return env[s]; }));
-      else if (op.op === 'add') r = add(env[op.a], env[op.b], op.relu);
-      else throw new Error('op tidak dikenal: ' + op.op);
-      env[op.dst] = r;
-      if (onStep) onStep(i + 1, ops.length, op);
+      runOp(model, env, ops[i]);
+      if (onStep) onStep(i + 1, ops.length, ops[i]);
     }
     return { feat: env[model.spec.feature], env: env };
   }
@@ -401,13 +457,7 @@
           try {
             var until = Date.now() + 40;
             while (k < ops.length && Date.now() < until) {
-              var op = ops[k], r;
-              if (op.op === 'conv') r = conv(env[op.src], op, model.weights);
-              else if (op.op === 'dw') r = dwconv(env[op.src], op, model.weights);
-              else if (op.op === 'pool') r = pool(env[op.src]);
-              else if (op.op === 'concat') r = concat(op.srcs.map(function (s) { return env[s]; }));
-              else r = add(env[op.a], env[op.b], op.relu);
-              env[op.dst] = r; k++;
+              runOp(model, env, ops[k]); k++;
               prog(20 + Math.round(65 * k / ops.length), 'Mengekstrak fitur (CNN)');
             }
             if (k < ops.length) return setTimeout(step, 0);
