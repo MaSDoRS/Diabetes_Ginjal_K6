@@ -239,6 +239,9 @@ window.CEKKAKI_DATA = {
   ],
 
   /* ---------------- VIDEO (YouTube, kanal rumah sakit / tenaga kesehatan) ---------------- */
+  /* Video utama: pengenalan web (kanal resmi CekKaki.my.id) */
+  introVideo: { id: 'lOwSi6fwMPg', title: 'Kenalan dengan CekKaki.my.id: cek risiko luka kaki diabetes dari HP', channel: 'CekKaki.my.id (kanal resmi)', topic: 'Pengenalan web',
+    desc: 'Tur singkat seluruh fitur: Cek Kaki 2 langkah, arti warna hasil, Ringkasan, Perawatan, dan Faskes & Darurat.' },
   videos: [
     { id: '63ZpW9_QvZU', title: 'Penanganan Kaki Diabetes (Ulkus Diabetikum)', channel: 'RS Kariadi Semarang (RS vertikal Kemenkes)', topic: 'Mengenal ulkus' },
     { id: '0DcaauvC4a8', title: 'Cara Melakukan Perawatan Kaki dengan Penyakit Diabetes Melitus', channel: 'RSUD dr. Soeroto Kabupaten Ngawi', topic: 'Perawatan kaki harian' },

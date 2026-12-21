@@ -1536,7 +1536,16 @@
   }
 
   function careVideo() {
-    return '<h2 class="section-title">Video dari rumah sakit & tenaga kesehatan</h2>' +
+    var m = D.introVideo;
+    var main = m ? '<article class="video video--main">' +
+        '<button type="button" class="video__thumb" data-action="play-video" data-yt="' + esc(m.id) + '" aria-label="Putar video: ' + esc(m.title) + '">' +
+          '<img src="https://i.ytimg.com/vi/' + esc(m.id) + '/hqdefault.jpg" alt="" loading="lazy"><span class="video__play">' + ic('play') + '</span>' +
+          '<span class="video__topic">' + esc(m.topic) + '</span></button>' +
+        '<div class="video__body"><span class="video__badge">' + ic('star') + ' Video utama</span><h3>' + esc(m.title) + '</h3><p>' + esc(m.desc) + '</p>' +
+          '<p class="video__channel">' + ic('play') + ' ' + esc(m.channel) + '</p>' +
+          '<a class="video__cta" href="https://www.youtube.com/watch?v=' + esc(m.id) + '" target="_blank" rel="noopener">' + ic('external') + ' Buka di YouTube</a></div></article>' : '';
+    return (main ? '<h2 class="section-title">Kenalan dengan CekKaki.my.id</h2>' + main : '') +
+      '<h2 class="section-title"' + (main ? ' style="margin-top:36px"' : '') + '>Video dari rumah sakit & tenaga kesehatan</h2>' +
       '<p class="muted section-sub">Diputar dari YouTube (perlu internet). Isi video menjadi tanggung jawab kanal pembuatnya.</p>' +
       '<div class="video-grid">' + D.videos.map(function (v) {
         return '<article class="video">' +

@@ -1204,3 +1204,15 @@ textarea:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px
   .app-card .btn { justify-self: end; }
 }
 .in-app .apk-only { display: none; }
+
+/* Video utama (pengenalan web) di tab Perawatan > Video */
+.video--main { border: 2px solid var(--teal); margin-bottom: 8px; }
+.video--main .video__thumb { aspect-ratio: 16 / 9; }
+.video--main .video__frame { aspect-ratio: 16 / 9; max-height: none; }
+.video--main h3 { font-size: 1.3rem; }
+.video__badge { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 4px 12px; border-radius: 99px; background: var(--mint); color: var(--teal-dd); font-family: var(--font-head); font-weight: 800; font-size: .88rem; }
+.video__badge .ic { width: 16px; height: 16px; }
+@media (min-width: 900px) {
+  .video--main { display: grid; grid-template-columns: 1.4fr 1fr; }
+  .video--main .video__body { padding: 24px 26px; align-content: center; }
+}
