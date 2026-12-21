@@ -12,6 +12,10 @@
   var CFG = window.CEKKAKI_CONFIG || {};
   var D = window.CEKKAKI_DATA;
   var app = document.getElementById('app');
+  /* Unduhan APK Android. Disembunyikan bila web dibuka di dalam aplikasinya (Android WebView, penanda "; wv)"). */
+  var APK = { url: 'assets/unduh/CekKaki.apk', size: '16 MB' };
+  var IN_APP = /; wv\)/.test(navigator.userAgent || '');
+  if (IN_APP) document.documentElement.classList.add('in-app');
 
   /* =========================================================
    *  UTILITAS
@@ -366,7 +370,15 @@
         '<a class="link-card" href="#/perawatan/harian">' + ic('eye') + '<span><strong>Cek kaki harian</strong><small>Rutinitas 5 menit sebelum tidur</small></span>' + ic('chevron-right') + '</a>' +
       '</div></section>' +
 
-      '<section class="container section">' + referencesHtml() + '</section>';
+      '<section class="container section">' + referencesHtml() + '</section>' +
+
+      (IN_APP ? '' : '<section class="container section"><div class="app-card">' +
+        '<div class="app-card__ic">' + ic('download') + '</div>' +
+        '<div class="app-card__body"><h2>Pasang CekKaki di HP Android</h2>' +
+          '<p>Buka CekKaki langsung dari layar utama HP, tanpa mengetik alamat web.</p>' +
+          '<p class="app-card__note">' + ic('info') + ' Karena tidak dari Play Store, HP mungkin meminta izin "Instal dari sumber tidak dikenal". Izinkan untuk memasang.</p></div>' +
+        '<a class="btn btn-primary btn-lg" href="' + APK.url + '" download="CekKaki.apk" data-track="apk_download">' + ic('download') + ' Unduh APK (' + APK.size + ')</a>' +
+      '</div></section>');
   }
 
   function heroCard() {

@@ -1186,3 +1186,21 @@ textarea:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px
 /* Bar bawah 5 tab: label berukuran tetap (tidak ikut A+) agar muat di HP kecil */
 .bottomnav a { font-size: clamp(11px, 3.4vw, 14px); padding: 6px 2px; }
 .bottomnav a .ic { width: 24px; height: 24px; }
+
+/* Kartu unduh APK Android (Beranda, di bawah Sumber rujukan) */
+.app-card {
+  display: grid; gap: 16px; padding: 24px; border-radius: var(--radius);
+  background: #fff; border: 2px solid var(--teal); box-shadow: var(--shadow);
+}
+.app-card__ic { width: 56px; height: 56px; border-radius: 16px; background: var(--mint); color: var(--teal); display: grid; place-items: center; }
+.app-card__ic .ic { width: 30px; height: 30px; }
+.app-card h2 { font-size: 1.35rem; margin: 0 0 6px; }
+.app-card p { margin: 0; color: var(--slate); }
+.app-card__note { display: flex; gap: 8px; margin-top: 10px !important; font-size: .92rem; }
+.app-card__note .ic { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--teal); }
+.app-card .btn { justify-self: stretch; }
+@media (min-width: 760px) {
+  .app-card { grid-template-columns: auto 1fr auto; align-items: center; padding: 26px 30px; }
+  .app-card .btn { justify-self: end; }
+}
+.in-app .apk-only { display: none; }
