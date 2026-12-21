@@ -148,7 +148,7 @@ h1:focus, h2:focus { outline: none; }
 /* ---------------- Bottom nav (HP) ---------------- */
 .bottomnav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: #fff; border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   box-shadow: 0 -4px 20px rgba(15, 23, 42, .06);
@@ -156,7 +156,8 @@ h1:focus, h2:focus { outline: none; }
 .bottomnav a {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-height: var(--bnav-h); padding: 6px 4px; text-decoration: none; color: var(--slate);
-  font-family: var(--font-head); font-weight: 700; font-size: .85rem; position: relative;
+  font-family: var(--font-head); font-weight: 700; font-size: .8rem; position: relative;
+  min-width: 0; white-space: nowrap;
 }
 .bottomnav a .ic { width: 1.6rem; height: 1.6rem; }
 .bottomnav a.is-active { color: var(--teal); }
@@ -1164,3 +1165,24 @@ textarea:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px
 .brand { flex: none; }
 .brand__name { white-space: nowrap; }
 @media (min-width: 900px) and (max-width: 1099px) { .brand__name { font-size: 1.1rem; } .topnav { margin-left: 14px; } .topnav a { padding: 8px 7px; } }
+
+/* Header HP: nama "CekKaki.my.id" lebih panjang; teks header tidak ikut A+ agar tidak melebar ke samping */
+@media (max-width: 639px) {
+  .brand__name { font-size: clamp(15px, 4.6vw, 19px); }
+  .fontsize button { font-size: 16px; }
+  .fontsize button + button { font-size: 18px; }
+  .btn-sos { font-size: 16px; }
+}
+@media (max-width: 400px) {
+  .topbar__inner { gap: 8px; }
+  .brand { gap: 6px; }
+  .brand img { width: 32px; height: 32px; }
+  .fontsize button { min-width: 38px; }
+  .btn-sos { padding: 0 9px; gap: 4px; }
+}
+@media (max-width: 350px) {
+  .brand img { display: none; }
+}
+/* Bar bawah 5 tab: label berukuran tetap (tidak ikut A+) agar muat di HP kecil */
+.bottomnav a { font-size: clamp(11px, 3.4vw, 14px); padding: 6px 2px; }
+.bottomnav a .ic { width: 24px; height: 24px; }
