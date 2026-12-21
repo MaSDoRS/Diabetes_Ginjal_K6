@@ -1,6 +1,6 @@
 /*
  * ============================================================
- *  KONTEN CekKaki.id — fokus: luka (ulkus) kaki diabetik
+ *  KONTEN CekKaki.my.id — fokus: luka (ulkus) kaki diabetik
  *  Rujukan: IWGDF Guidelines 2023, PERKENI 2021, Kemenkes RI
  *  (PNPK Tata Laksana DM Tipe 2 Dewasa, KMK HK.01.07/MENKES/603/2020).
  * ============================================================

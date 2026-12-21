@@ -1,11 +1,11 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title CekKaki.id - Server Lokal
+title CekKaki.my.id - Server Lokal
 cd /d "%~dp0"
 
 echo.
-echo   Menyiapkan CekKaki.id ...
+echo   Menyiapkan CekKaki.my.id ...
 echo.
 
 where node >nul 2>nul

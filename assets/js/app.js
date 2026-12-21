@@ -1,6 +1,6 @@
 /*
  * ============================================================
- *  CekKaki.id — Aplikasi utama (Vanilla JS, tanpa dependensi)
+ *  CekKaki.my.id — Aplikasi utama (Vanilla JS, tanpa dependensi)
  *  Fokus: deteksi dini & triase luka (ulkus) kaki diabetik.
  *  Menu: #/ (Beranda)  #/cek-kaki  #/perawatan/<tab>  #/darurat
  *  Lainnya: #/hasil (ringkasan)  #/tentang-model
@@ -260,7 +260,7 @@
   function disclaimer() {
     return '<aside class="disclaimer disclaimer--compact" role="note"><div class="disclaimer__icon">' + ic('alert-triangle') + '</div><div>' +
       '<strong class="disclaimer__title">Bukan diagnosis</strong>' +
-      '<p>CekKaki.id adalah alat bantu edukasi dan skrining awal, <strong>bukan alat diagnosis</strong> dan bukan pengganti pemeriksaan tenaga kesehatan. Jika ragu, periksakan diri ke Puskesmas.</p>' +
+      '<p>CekKaki.my.id adalah alat bantu edukasi dan skrining awal, <strong>bukan alat diagnosis</strong> dan bukan pengganti pemeriksaan tenaga kesehatan. Jika ragu, periksakan diri ke Puskesmas.</p>' +
       '</div></aside>';
   }
 
@@ -379,7 +379,7 @@
 
   function referencesHtml() {
     return '<div class="card refs"><h2 class="h3">' + ic('book') + ' Sumber rujukan</h2>' +
-      '<p class="muted">Isi edukasi dan aturan triase di CekKaki.id disusun mengacu pada pedoman resmi berikut:</p><ul>' +
+      '<p class="muted">Isi edukasi dan aturan triase di CekKaki.my.id disusun mengacu pada pedoman resmi berikut:</p><ul>' +
       D.references.map(function (r) {
         return '<li><strong>' + esc(r.org) + '</strong> — <a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.title) + '</a></li>';
       }).join('') + '</ul></div>';
@@ -1569,7 +1569,7 @@
    * ======================================================= */
   function buildSummaryText() {
     var r = store.get(K.cek, null);
-    var L = ['*Ringkasan Cek Kaki — CekKaki.id*', 'Dibuat: ' + fmtDate(new Date().toISOString())];
+    var L = ['*Ringkasan Cek Kaki — CekKaki.my.id*', 'Dibuat: ' + fmtDate(new Date().toISOString())];
     if (r && D.triage[r.level]) {
       var t = resultView(r);
       L.push('', '*HASIL: ' + t.label + (r.tag ? ' (' + r.tag + ')' : '') + '*', t.when, 'Tanggal cek: ' + fmtDate(r.date));
@@ -1599,7 +1599,7 @@
 
   function shareLink() {
     var url = getSiteUrl() || location.href.split('#')[0];
-    var data = { title: 'CekKaki.id', text: 'Kenali dan cek luka kaki diabetik dalam 3 menit — gratis, tanpa login.', url: url };
+    var data = { title: 'CekKaki.my.id', text: 'Kenali dan cek luka kaki diabetik dalam 3 menit — gratis, tanpa login.', url: url };
     track('share_link');
     if (navigator.share) { navigator.share(data).catch(function () { /* dibatalkan */ }); return; }
     copyText(data.text + ' ' + url).then(function (ok) { toast(ok ? 'Link berhasil disalin. Tempel di WhatsApp atau media sosial.' : 'Salin link ini: ' + url); });
@@ -1644,7 +1644,7 @@
 
     app.innerHTML = head + '<div class="container section narrow">' +
       '<div class="summary-card" id="print-area">' +
-        '<div class="summary-card__top"><img src="assets/img/logo.svg" alt="" width="40" height="40"><div><strong>CekKaki<span>.id</span></strong><small>Ringkasan Cek Kaki</small></div>' +
+        '<div class="summary-card__top"><img src="assets/img/logo.svg" alt="" width="40" height="40"><div><strong>CekKaki<span>.my.id</span></strong><small>Ringkasan Cek Kaki</small></div>' +
         '<span class="summary-card__date">' + fmtDate(new Date().toISOString()) + '</span></div>' +
         '<section class="sum-block risk--' + t.tone + '"><div class="sum-block__head">' + ic(t.icon) + '<div><span>Hasil cek kaki</span><strong>' + t.label + '</strong><small>' + t.when + ' • ' + fmtDate(r.date) + '</small></div></div>' +
           '<dl class="kv"><div><dt>Dasar hasil</dt><dd><ul class="plain-list">' + r.reasons.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></dd></div>' +
@@ -1676,7 +1676,7 @@
   function surveyHtml() {
     if (surveyJustSent) {
       return '<div class="card survey survey--done no-print">' + ic('heart', 'empty__ic') + '<h2 class="h3">Terima kasih atas masukan Anda!</h2>' +
-        '<p class="muted">Masukan Anda membantu kami membuat CekKaki.id lebih bermanfaat.</p></div>';
+        '<p class="muted">Masukan Anda membantu kami membuat CekKaki.my.id lebih bermanfaat.</p></div>';
     }
     var s = surveyDraft;
     return '<div class="card survey no-print"><h2 class="h3">' + ic('star') + ' Mini-survei (15 detik)</h2>' +
@@ -1731,12 +1731,12 @@
    *  ROUTER
    * ======================================================= */
   var TITLES = {
-    '': 'CekKaki.id — Kenali & Cegah Luka Kaki Diabetik',
-    'cek-kaki': 'Cek Kaki — CekKaki.id',
-    'perawatan': 'Perawatan Kaki Diabetik — CekKaki.id',
-    'darurat': 'Faskes & Darurat — CekKaki.id',
-    'hasil': 'Ringkasan Hasil — CekKaki.id',
-    'tentang-model': 'Tentang Model Foto — CekKaki.id'
+    '': 'CekKaki.my.id — Kenali & Cegah Luka Kaki Diabetik',
+    'cek-kaki': 'Cek Kaki — CekKaki.my.id',
+    'perawatan': 'Perawatan Kaki Diabetik — CekKaki.my.id',
+    'darurat': 'Faskes & Darurat — CekKaki.my.id',
+    'hasil': 'Ringkasan Hasil — CekKaki.my.id',
+    'tentang-model': 'Tentang Model Foto — CekKaki.my.id'
   };
   var ROUTES = { '': renderHome, 'cek-kaki': renderCek, 'perawatan': renderCare, 'darurat': renderEmergency, 'hasil': renderResult, 'tentang-model': renderAbout };
   /* Alamat lama tetap berfungsi */
@@ -1766,7 +1766,7 @@
     var key = r.path + '/' + r.sub + '/' + (r.path === 'cek-kaki' ? cek.step : '');
     var samePage = key === lastKey;
     if (r.path !== 'hasil') surveyJustSent = false;
-    document.title = TITLES[r.path] || 'CekKaki.id';
+    document.title = TITLES[r.path] || 'CekKaki.my.id';
     try {
       fn(r);
     } catch (e) {

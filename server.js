@@ -1,5 +1,5 @@
 /*
- * Server lokal CekKaki.id — tanpa dependensi (hanya modul bawaan Node.js).
+ * Server lokal CekKaki.my.id — tanpa dependensi (hanya modul bawaan Node.js).
  * Jalankan: node server.js   (atau klik 2x run.bat)
  * Opsi: set PORT=8080 / set NO_OPEN=1
  */
@@ -114,7 +114,7 @@ server.on('listening', () => {
   const lan = lanAddresses(port);
   console.log('');
   console.log('  ==================================================');
-  console.log('   CekKaki.id berjalan!');
+  console.log('   CekKaki.my.id berjalan!');
   console.log('  ==================================================');
   console.log('   Buka di komputer ini : ' + url);
   if (lan.length) {

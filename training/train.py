@@ -1,4 +1,4 @@
-"""CekKaki.id — training model deteksi ulkus kaki diabetik (DFU) dari foto.
+"""CekKaki.my.id — training model deteksi ulkus kaki diabetik (DFU) dari foto.
 
 Metode mengikuti 3 paper rujukan:
   * Alzubaidi et al. 2020 (Transfer Learning medis): pra-latih di gambar SATU DOMAIN

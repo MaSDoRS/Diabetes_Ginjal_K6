@@ -1,5 +1,5 @@
 """
-Membuat 3 poster A4 CekKaki.id lengkap dengan kode QR ke web.
+Membuat 3 poster A4 CekKaki.my.id lengkap dengan kode QR ke web.
 
     python alat/buat_poster.py --url https://alamat-web-anda/
 
@@ -105,7 +105,7 @@ HEAD = '''<!DOCTYPE html>
 
 
 def top(title, sub):
-    return ('<header class="top"><div class="brand"><img src="../img/favicon.svg" alt="">CekKaki.id</div>'
+    return ('<header class="top"><div class="brand"><img src="../img/favicon.svg" alt="">CekKaki.my.id</div>'
             '<h1>%s</h1><p>%s</p></header>') % (title, sub)
 
 
@@ -182,11 +182,11 @@ def index_html(url):
                     '<a href="%s.pdf" download>Unduh PDF (A4)</a> · <a href="%s.png" download>Unduh PNG</a> · <a href="%s.html">Buka</a></div></li>'
                     % (f, f, html.escape(t), html.escape(t), html.escape(d), f, f, f) for f, t, d in items)
     return ('<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Poster CekKaki.id</title><style>body{font-family:Arial,sans-serif;margin:0;background:#F8FAFC;color:#0F172A}'
+            '<title>Poster CekKaki.my.id</title><style>body{font-family:Arial,sans-serif;margin:0;background:#F8FAFC;color:#0F172A}'
             '.w{max-width:1100px;margin:0 auto;padding:24px}h1{margin:0 0 6px}ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}'
             'li{background:#fff;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden}li img{width:100%%;display:block;border-bottom:1px solid #E2E8F0}'
             'li div{padding:12px 14px}a{color:#0F766E;font-weight:700}p{color:#475569}</style></head><body><div class="w">'
-            '<p><a href="../../index.html">&larr; Kembali ke CekKaki.id</a></p><h1>Poster CekKaki.id</h1>'
+            '<p><a href="../../index.html">&larr; Kembali ke CekKaki.my.id</a></p><h1>Poster CekKaki.my.id</h1>'
             '<p>3 poster A4 siap cetak. Kode QR mengarah ke: <b>%s</b></p><ul>%s</ul>'
             '<p style="font-size:14px">Untuk mengganti alamat QR: <code>python alat/buat_poster.py --url https://alamat-anda/</code> lalu <code>node alat/render_poster.js</code>.</p>'
             '</div></body></html>') % (html.escape(url), cards)

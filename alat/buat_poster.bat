@@ -1,5 +1,5 @@
 @echo off
-REM Membuat ulang 3 poster CekKaki.id (HTML + QR + PDF + PNG)
+REM Membuat ulang 3 poster CekKaki.my.id (HTML + QR + PDF + PNG)
 REM Ganti alamat QR: buat_poster.bat https://alamat-web-anda/
 cd /d "%~dp0.."
 if "%~1"=="" (python alat\buat_poster.py) else (python alat\buat_poster.py --url %1)

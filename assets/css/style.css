@@ -1,5 +1,5 @@
 /* =============================================================
-   CekKaki.id — Sistem Desain (WCAG AAA ramah lansia)
+   CekKaki.my.id — Sistem Desain (WCAG AAA ramah lansia)
    Mobile-first • Teks dasar 18px • Tombol min. 52px
    ============================================================= */
 :root {
@@ -1161,3 +1161,6 @@ textarea:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px
   .sum-block, .summary-card { break-inside: auto; }
   .sum-photo img { max-height: 5.5cm; }
 }
+.brand { flex: none; }
+.brand__name { white-space: nowrap; }
+@media (min-width: 900px) and (max-width: 1099px) { .brand__name { font-size: 1.1rem; } .topnav { margin-left: 14px; } .topnav a { padding: 8px 7px; } }

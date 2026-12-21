@@ -1,6 +1,6 @@
 /*
  * ============================================================
- *  KONFIGURASI CekKaki.id
+ *  KONFIGURASI CekKaki.my.id
  *  Ubah nilai di bawah ini tanpa perlu menyentuh kode lain.
  * ============================================================
  */

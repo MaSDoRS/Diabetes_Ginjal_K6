@@ -1,4 +1,4 @@
-/* CekKaki.id — Analisis foto kaki (deteksi kemungkinan ulkus) di perangkat.
+/* CekKaki.my.id — Analisis foto kaki (deteksi kemungkinan ulkus) di perangkat.
  * Tidak ada foto yang dikirim ke server: semua dihitung di browser.
  * Model: CNN hibrida (blok paralel + residual + GAP) hasil training di folder dataset,
  * bobot dimuat dari assets/model/ulkus-model.js (window.CEKKAKI_MODEL).

@@ -1,4 +1,4 @@
-# CekKaki.id — Kenali & Cegah Luka Kaki Diabetik
+# CekKaki.my.id — Kenali & Cegah Luka Kaki Diabetik
 
 Web-app ringan (ramah lansia, tanpa login) untuk **edukasi kaki diabetik**, **cek tanda bahaya kaki**,
 **pertolongan pertama luka**, dan **arah ke faskes terdekat**. Isi mengacu pada pedoman resmi:
@@ -75,5 +75,5 @@ Jika foto menunjukkan dugaan luka tetapi pengguna menjawab "tidak ada luka", mun
 ## Deploy (Gratis)
 GitHub Pages, Vercel, atau Netlify — tanpa build command, folder root.
 
-> CekKaki.id adalah alat bantu edukasi dan skrining awal mandiri, BUKAN alat diagnosis medis.
+> CekKaki.my.id adalah alat bantu edukasi dan skrining awal mandiri, BUKAN alat diagnosis medis.
 > Bila ragu, segera ke fasilitas kesehatan. Darurat: **119**.
