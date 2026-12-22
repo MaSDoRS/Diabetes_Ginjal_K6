@@ -1352,7 +1352,10 @@
   }
 
   function limHtml(M, FU) {
-    return '<section class="section-block"><h2 class="section-title">' + ic('alert-triangle') + ' D. Keterbatasan</h2><div class="card"><ul class="plain-list">' +
+    /* Disembunyikan secara bawaan (tertutup); pengguna bisa membukanya dengan klik. */
+    return '<section class="section-block"><details class="lim-box"><summary><h2 class="section-title">' + ic('alert-triangle') + ' D. Keterbatasan</h2>' +
+      '<span class="lim-box__hint"><span class="lim-box__show">Lihat</span><span class="lim-box__hide">Tutup</span>' + ic('chevron-down', 'lim-box__chev') + '</span></summary>' +
+      '<div class="card"><ul class="plain-list">' +
       '<li>Dataset tidak memiliki label tingkat keparahan (mis. Wagner/Texas). Kategori <em>luas/berat</em> adalah aturan berbasis luas lesi & warna jaringan, <strong>belum divalidasi klinis</strong>.</li>' +
       (FU ? '<li>Data uji kecil (' + M.test.ulcer + ' foto ulkus), sehingga rentang ketidakpastian sensitivitas lebar. Sebagian foto berlabel ulkus tampak tanpa luka jelas; label perlu ditinjau tenaga kesehatan.</li>' +
             '<li>Latar foto di dataset tidak seimbang (mis. kursi biru lebih sering pada foto kaki normal); model bisa ikut terpengaruh latar.</li>' +
@@ -1362,7 +1365,7 @@
       '<li>Model hanya mengenal 2 kelas (ulkus vs bukan ulkus). Kalus, lepuh, kuku, tato, kotoran, atau warna kulit yang sangat gelap bisa memengaruhi hasil.</li>' +
       '<li>Foto tidak dapat menilai neuropati, sirkulasi darah, atau infeksi dalam — karena itu jawaban gejala selalu menjadi penentu utama triase.</li>' +
       '<li>Bukan alat kesehatan bersertifikat; hanya untuk edukasi & skrining awal.</li>' +
-      '</ul><p class="small muted">Model dilatih ' + esc(M.generated) + ' • seed ' + M.seed + ' • durasi ' + String(M.duration_min).replace('.', ',') + ' menit (CPU).</p></div></section>';
+      '</ul><p class="small muted">Model dilatih ' + esc(M.generated) + ' • seed ' + M.seed + ' • durasi ' + String(M.duration_min).replace('.', ',') + ' menit (CPU).</p></div></details></section>';
 
   }
 

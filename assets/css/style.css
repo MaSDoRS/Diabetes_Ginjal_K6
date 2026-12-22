@@ -1216,3 +1216,19 @@ textarea:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px
   .video--main { display: grid; grid-template-columns: 1.4fr 1fr; }
   .video--main .video__body { padding: 24px 26px; align-content: center; }
 }
+
+/* Tentang Model: bagian D. Keterbatasan bisa dibuka-tutup (tertutup secara bawaan) */
+.lim-box > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.lim-box > summary::-webkit-details-marker { display: none; }
+.lim-box > summary .section-title { margin: 0; }
+.lim-box__hint { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding: 0 14px; border: 2px solid var(--border-d); border-radius: 12px; background: #fff; color: var(--teal-d); font-family: var(--font-head); font-weight: 700; font-size: .95rem; }
+.lim-box > summary:hover .lim-box__hint { border-color: var(--teal); background: var(--mint); }
+.lim-box__chev { width: 18px; height: 18px; transition: transform .2s; }
+.lim-box[open] .lim-box__chev { transform: rotate(180deg); }
+.lim-box__hide, .lim-box[open] .lim-box__show { display: none; }
+.lim-box[open] .lim-box__hide { display: inline; }
+.lim-box > .card { margin-top: 14px; }
+.lim-box > summary .section-title { white-space: nowrap; min-width: 0; }
+@media (max-width: 480px) {
+  .lim-box__hint { padding: 0 10px; font-size: .85rem; }
+}
